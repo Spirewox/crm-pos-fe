@@ -92,3 +92,35 @@ self.addEventListener('fetch', (event) => {
     }),
   );
 });
+
+// Browser push (VAPID) from the POS API. The payload is built by
+// crm-pos-be src/events/pos-push.ts: { id, kind, title, body, url, tag }.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
+  const title = typeof data.title === 'string' && data.title ? data.title : 'FudFarmer POS';
+  const url = typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//') ? data.url : '/sell';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: typeof data.body === 'string' ? data.body : '',
+    tag: typeof data.tag === 'string' ? data.tag : undefined,
+    icon: '/icon.svg',
+    badge: '/icon.svg',
+    data: { url },
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || '/sell', self.location.origin);
+  if (target.origin !== self.location.origin) return;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find((client) => new URL(client.url).origin === target.origin);
+    if (open) {
+      await open.focus();
+      if ('navigate' in open) await open.navigate(target.href).catch(() => undefined);
+      return;
+    }
+    await self.clients.openWindow(target.href);
+  })());
+});

@@ -32,6 +32,7 @@ import { RequireShift } from '@/components/route-guards';
 import { SellSkeleton } from '@/components/skeletons';
 import { useTill } from '@/contexts/till-context';
 import { useLiveTill } from '@/contexts/live-till-context';
+import { PushToggle } from '@/components/push-toggle';
 import { newAssistId, openCount } from '@/lib/assist';
 import { can, canFully, roleLabel } from '@/lib/permissions';
 import { SalesOsBrand } from '@/components/brand';
@@ -531,6 +532,7 @@ function SellScreen() {
                 {sound ? <Volume2 size={16} /> : <VolumeX size={16} />}
                 {sound ? 'Mute notifications' : 'Enable notification sound'}
               </button>
+              <PushToggle />
               <ul className="max-h-64 space-y-2 overflow-auto text-sm">
                 {notices.map(notice => <li key={notice.id}>
                   {notice.kind === 'payment-confirmed' && notice.reference

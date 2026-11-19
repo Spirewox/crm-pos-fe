@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { getPinToken } from '@/lib/remote';
+import { syncPush } from '@/lib/push';
 import { useTill } from './till-context';
 
 export type TillActivity = 'idle' | 'building-cart' | 'selecting-customer' | 'checking-out' | 'awaiting-payment';
@@ -80,6 +81,12 @@ export function LiveTillProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('storage', mute);
     return () => window.removeEventListener('storage', mute);
   }, []);
+
+  // A till that already opted in to push follows whoever signs in on it.
+  useEffect(() => {
+    if (!online || !userId || !deviceId) return;
+    void syncPush().catch(() => undefined);
+  }, [userId, deviceId, online]);
 
   useEffect(() => {
     if (!enabled || !online || !userId || !deviceId || !getPinToken()) return;

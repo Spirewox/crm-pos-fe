@@ -49,3 +49,15 @@ See [`PLAN.md`](PLAN.md) for the full implementation plan, phase history and dat
 ## Integration note
 
 The POS holds a **local stock estimate** so it can show on-hand counts during an outage, but the central platform owns inventory. What still needs wiring: receiving authoritative stock back on sync, and handling out-of-stock / insufficient / reserved / sync-error responses.
+
+## Push notifications
+
+With live tills on (`NEXT_PUBLIC_POS_LIVE_ENABLED=true`), the notifications
+menu on the sell screen shows **Enable notifications** when the POS API has
+its VAPID keys set. The browser permission prompt appears only after that
+click. The public key comes from `GET /pos/push/key`, so the frontend needs
+no extra env var. `public/sw.js` shows the notification and opens the
+receipt (or transactions) when it is tapped. Push needs https (or
+localhost); on iPhone and iPad it works only from the installed app. Backend
+setup and the rule that POS uses its own VAPID pair are in
+`crm-pos-be/docs/event-infrastructure.md`.
