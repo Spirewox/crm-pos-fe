@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { enterPin, loginAndOpenShift, loginAs, openMore } from './helpers';
 
+test.use({ channel: 'chrome' });
+
 test.describe('POS route split', () => {
   test('unsigned / redirects to /login', async ({ page }) => {
     await page.goto('/');
@@ -8,11 +10,41 @@ test.describe('POS route split', () => {
     await expect(page.getByPlaceholder('Username')).toBeVisible();
   });
 
+  async function mockLegacyTill(page: import('@playwright/test').Page) {
+    await page.route('**/pos/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      const body = path.endsWith('/devices/status')
+        ? { registered: true, passkey: false }
+        : path.endsWith('/auth/pin')
+          ? { staff: { id: 'cashier-test', name: 'Aisha', role: 'cashier', isActive: true }, token: 'test-token' }
+          : { data: [] };
+      await route.fulfill({ json: body });
+    });
+  }
+
   test('cashier PIN login lands on /shift', async ({ page }) => {
+    await mockLegacyTill(page);
     await loginAs(page, 'aisha', '1234');
     await expect(page).toHaveURL(/\/shift/);
     await expect(page.getByRole('heading', { name: 'Ready to start selling?' })).toBeVisible();
   });
+
+  for (const submitWith of ['keypad', 'keyboard']) {
+    test(`PIN-first sign-in submits with the ${submitWith} Enter key`, async ({ page }) => {
+      await mockLegacyTill(page);
+      await page.setViewportSize({ width: 360, height: 844 });
+      await page.goto('/login');
+      await expect(page.getByPlaceholder('Username')).toBeVisible();
+      await enterPin(page, '1234');
+      const username = page.getByPlaceholder('Username');
+      await expect(username).toBeFocused();
+      await expect(page.getByText('Enter your username, then tap Enter.')).toBeVisible();
+      await username.fill('aisha');
+      if (submitWith === 'keypad') await page.getByRole('button', { name: 'Enter', exact: true }).click();
+      else await username.press('Enter');
+      await expect(page).toHaveURL(/\/shift/);
+    });
+  }
 
   test('/sell without an open shift bounces to /shift', async ({ page }) => {
     await loginAs(page, 'aisha', '1234');
@@ -45,7 +77,7 @@ test.describe('POS route split', () => {
     await page.waitForURL('**/sell', { timeout: 10_000 });
   });
 
-  test('cashier is kept off /settings and gated on /supervisor', async ({ page }) => {
+  test('cashier is kept off /settings and redirected from /supervisor', async ({ page }) => {
     await loginAndOpenShift(page, 'aisha', '1234');
     await openMore(page);
     await expect(page.getByRole('button', { name: 'POS settings' })).toHaveCount(0);
@@ -53,9 +85,9 @@ test.describe('POS route split', () => {
     await page.goto('/settings');
     await page.waitForURL('**/sell', { timeout: 10_000 });
 
+    await expect(page.getByRole('switch', { name: 'Manager view' })).toHaveCount(0);
     await page.goto('/supervisor');
-    await page.waitForURL('**/supervisor', { timeout: 10_000 });
-    await expect(page.getByText('Supervisor access')).toBeVisible();
+    await page.waitForURL('**/sell', { timeout: 10_000 });
   });
 
   test('admin reaches /settings and supervisor without a PIN gate', async ({ page }) => {
@@ -70,10 +102,10 @@ test.describe('POS route split', () => {
     await page.getByRole('button', { name: 'Close' }).click();
     await page.waitForURL('**/sell', { timeout: 10_000 });
 
-    await openMore(page);
-    await page.getByRole('button', { name: 'Manager dashboard' }).click();
+    await page.getByRole('switch', { name: 'Manager view', checked: false }).click();
     await page.waitForURL('**/supervisor', { timeout: 10_000 });
-    await expect(page.getByText('Supervisor access')).toHaveCount(0);
+    await page.getByRole('switch', { name: 'Manager view', checked: true }).click();
+    await expect(page).toHaveURL(/\/sell$/);
   });
 
   test('a complete PIN shows the signing pulse until the next screen', async ({ page }) => {

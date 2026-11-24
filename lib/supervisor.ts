@@ -13,8 +13,11 @@ import { PosSale, Shift, Cashier, PaymentMethod, PosProduct, AssistRequest } fro
 import { cashDropsForShift } from './assist';
 
 const METHODS: PaymentMethod[] = ['Cash', 'Transfer', 'Card', 'Credit', 'Other'];
-export const dayOf = (iso: string) => iso.slice(0, 10);
-export const todayStr = () => new Date().toISOString().slice(0, 10);
+const tradingDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+export const dayOf = (iso: string) => tradingDate.format(new Date(iso));
+export const todayStr = () => dayOf(new Date().toISOString());
 
 /* ????????????????????????????????? per-cashier performance ????????????????????????????????? */
 
@@ -50,8 +53,8 @@ const VARIANCE_WARN = 50_000;   // ???500 in kobo
 export function cashierPerformance(
   sales: PosSale[], shifts: Shift[], cashiers: Cashier[], day: string,
 ): CashierPerf[] {
-  const dayShifts = shifts.filter((s) => dayOf(s.openedAt) === day);
-  const daySales = sales.filter((s) => dayOf(s.createdAt) === day);
+  const dayShifts = shifts.filter((s) => !day || dayOf(s.openedAt) === day);
+  const daySales = sales.filter((s) => !day || dayOf(s.createdAt) === day);
 
   // every cashier who either worked a shift or rang something up
   const ids = new Set<string>([...dayShifts.map((s) => s.cashierId), ...daySales.map((s) => s.cashierId)]);
@@ -164,7 +167,7 @@ export interface ClosingInventory {
 export function closingInventory(
   catalog: PosProduct[], sales: PosSale[], day: string, counts?: Record<string, number>,
 ): ClosingInventory {
-  const daySales = sales.filter((s) => dayOf(s.createdAt) === day);
+  const daySales = sales.filter((s) => !day || dayOf(s.createdAt) === day);
   const sold = new Map<string, number>();
   const returned = new Map<string, number>();
 
@@ -251,8 +254,8 @@ export interface DayReconciliation {
 export function reconcileDay(
   sales: PosSale[], shifts: Shift[], day: string, unsynced: number, assists: AssistRequest[] = [],
 ): DayReconciliation {
-  const dayShifts = shifts.filter((s) => dayOf(s.openedAt) === day);
-  const daySales = sales.filter((s) => dayOf(s.createdAt) === day);
+  const dayShifts = shifts.filter((s) => !day || dayOf(s.openedAt) === day);
+  const daySales = sales.filter((s) => !day || dayOf(s.createdAt) === day);
   const positives = daySales.filter((s) => !s.reversalOf && s.kind !== 'repayment');
   const reversals = daySales.filter((s) => !!s.reversalOf);
 
