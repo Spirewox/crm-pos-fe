@@ -8,7 +8,7 @@ import { RequireCashier } from '@/components/route-guards';
 import { ReturnModal } from '@/components/sales-history';
 import { PinGate } from '@/components/shift-panels';
 import { TransferPanel } from '@/components/transfer-panel';
-import { refreshPosTransfer, confirmPosTransferReceived, cancelPosTransfer, type PosTransfer } from '@/lib/remote';
+import { refreshPosTransfer, confirmPosTransferReceived, cancelPosTransfer, verifySupervisor, type PosTransfer } from '@/lib/remote';
 import { CheckoutModal } from '@/components/checkout-modal';
 import { useTill } from '@/contexts/till-context';
 import { cachedTransactions, listTransactions, type Transaction } from '@/lib/transactions';
@@ -19,7 +19,6 @@ import {
   type Checkout,
   type CheckoutOptions,
 } from '@/lib/checkouts';
-import { canFully } from '@/lib/permissions';
 import { reverseSale } from '@/lib/db';
 import { flushOutbox } from '@/lib/sync';
 import { fmt } from '@/lib/money';
@@ -42,7 +41,7 @@ function matchesStatus(row: Transaction, status: string) {
 }
 function History() {
   const params = useSearchParams();
-  const { store, online, cashier, cashiers, refreshSyncState } = useTill();
+  const { store, online, cashier, refreshSyncState } = useTill();
   const location = store?.hubId || store?.storeId;
   const [rows, setRows] = useState<Transaction[]>([]),
     [cursor, setCursor] = useState<string | null>(null);
@@ -441,13 +440,16 @@ function History() {
           title={returnFor.mode === 'voided' ? 'Void sale' : 'Refund sale'}
           note="A supervisor must approve this return."
           onCancel={() => setReturnFor(null)}
-          onVerify={(pin) => {
-            const supervisor = cashiers.find(
-              (person) =>
-                person.pin === pin && person.isActive && canFully(person.role, 'refund.approve'),
-            );
-            if (!supervisor) toast.error('That PIN cannot approve refunds');
-            else setApprover(supervisor.name);
+          onVerify={async (username, pin) => {
+            // Staff synced from the server carry no PIN, so the supervisor is checked on the server.
+            try {
+              const approval = await verifySupervisor({ username, pin });
+              if (!approval.permissions.includes('refund.approve')) {
+                toast.error(`${approval.approver.name} cannot approve refunds`);
+              } else setApprover(approval.approver.name);
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : 'Could not check that supervisor');
+            }
           }}
         />
       )}

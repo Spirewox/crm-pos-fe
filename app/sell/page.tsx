@@ -13,7 +13,7 @@ import { PosProduct, PosCustomer, PosSale, HeldSale, IssueType } from '@/lib/typ
 import { recordSale, saveHeld, deleteHeld, saveAssist, replaceCatalog } from '@/lib/db';
 import { flushOutbox } from '@/lib/sync';
 import { CartLine, computeTotals, cartCount, lineKey, lineTotal, toSaleLines, newSaleId, pctToAmount, maxDiscountPctInCart, snapCartonQty } from '@/lib/cart';
-import { fetchCatalog, quoteSale, listPosTransfers, refreshPosTransfer, type PosTransfer } from '@/lib/remote';
+import { fetchCatalog, quoteSale, listPosTransfers, refreshPosTransfer, verifySupervisor, type PosTransfer, type SupervisorApproval } from '@/lib/remote';
 import { buildReport, ShiftReport } from '@/lib/shift';
 import { fmt } from '@/lib/money';
 import { cacheReceipt } from '@/lib/transactions';
@@ -50,7 +50,7 @@ function SellScreen() {
   const { enabled: liveEnabled, connected: liveConnected, setActivity, sound, toggleSound, notices } = useLiveTill();
   const router = useRouter();
   const {
-    store, catalog, setCatalog, customers, cashiers, cashier, shift, sales, held, assists,
+    store, catalog, setCatalog, customers, cashier, shift, sales, held, assists,
     online, pending, syncing, todayCount, refreshSyncState,
     logout, closeShift, setActingSupervisor, manualSync, copyPayloadForCrm,
   } = useTill();
@@ -325,9 +325,13 @@ function SellScreen() {
     if (!customer) { setCustomerIntent('checkout'); setShowCustomers(true); return; }
     beginPayment();
   };
-  const authoriseDiscount = (pin: string) => {
-    const sup = cashiers.find((c) => c.pin === pin && c.isActive && canFully(c.role, 'discount.approve'));
-    if (!sup) { toast.error('That PIN cannot approve discounts'); return; }
+  const authoriseDiscount = async (username: string, pin: string) => {
+    // Staff synced from the server carry no PIN, so the supervisor is checked on the server.
+    if (!online) { toast.error('Connect to the network to approve this discount.'); return; }
+    let approval: SupervisorApproval;
+    try { approval = await verifySupervisor({ username, pin }); }
+    catch (error) { toast.error(error instanceof Error ? error.message : 'Could not check that supervisor'); return; }
+    if (!approval.canApproveDiscount) { toast.error(`${approval.approver.name} cannot approve discounts`); return; }
     setDiscountApproved(true);
     setDiscountGate(false);
     if (v2Options) {
@@ -344,7 +348,7 @@ function SellScreen() {
         })) });
       setActiveCheckout(null); setShowCheckout(true);
     } else toast.error('Checkout settings are unavailable. Use Retry to reload them.');
-    toast.success(`Discount authorised by ${sup.name.split(' (')[0]}`);
+    toast.success(`Discount authorised by ${approval.approver.name}`);
   };
 
   const rememberTransfer = (transfer: PosTransfer) => {

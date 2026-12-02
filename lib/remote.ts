@@ -201,6 +201,18 @@ export async function verifyPin(input: {
   };
 }
 
+export type SupervisorApproval = {
+  approver: { id: string; name: string; role: Cashier['role'] };
+  hubId: string;
+  permissions: string[];
+  canApproveDiscount: boolean;
+};
+
+/** Checks a supervisor's username/PIN on the server for this till session. Signs no one in. */
+export function verifySupervisor(input: { username: string; pin: string }) {
+  return sendJson<SupervisorApproval>('/pos/auth/supervisor', 'POST', input);
+}
+
 export function applyRemoteStore(store: StoreProfile, remote: RemoteStore): StoreProfile {
   return {
     ...store,
