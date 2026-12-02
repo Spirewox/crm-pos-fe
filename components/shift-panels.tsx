@@ -148,26 +148,46 @@ export function ReportModal({
 }
 
 /* ????????????????????????????????? Supervisor PIN gate ????????????????????????????????? */
-export function PinGate({ title, note, onCancel, onVerify }: { title: string; note?: string; onCancel: () => void; onVerify: (pin: string) => void }) {
+/** Asks a supervisor for their username and PIN; the caller checks them on the server. */
+export function PinGate({ title, note, onCancel, onVerify }: {
+  title: string; note?: string; onCancel: () => void;
+  onVerify: (username: string, pin: string) => void | Promise<void>;
+}) {
+  const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ready = username.trim().length > 0 && pin.length === 4 && !busy;
+  const submit = async () => {
+    if (!ready) return;
+    setBusy(true);
+    try { await onVerify(username.trim(), pin); } finally { setBusy(false); setPin(''); }
+  };
   return (
     <Shell title={title} onClose={onCancel}>
       {note && <p className="text-xs text-[var(--color-ink-dim)] mb-3 flex items-start gap-1.5"><AlertTriangle size={14} className="text-amber-400 mt-0.5 shrink-0" />{note}</p>}
-      <div className="flex justify-center gap-2 my-4">
-        {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (
+      <label className="block">
+        <span className="sr-only">Supervisor username</span>
+        <input value={username} onChange={(e) => setUsername(e.target.value)} disabled={busy} autoFocus
+          autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" placeholder="Supervisor username"
+          onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
+          className="field-control w-full rounded-[12px] px-3 text-sm outline-none" />
+      </label>
+      <div className="flex justify-center gap-2 my-4" aria-label={`${pin.length} PIN digits entered`}>
+        {Array.from({ length: 4 }).map((_, i) => (
           <span key={i} className={`h-3.5 w-3.5 rounded-full ${i < pin.length ? 'bg-[var(--color-brand)]' : 'bg-[var(--color-surface-2)]'}`} />
         ))}
       </div>
       <div className="grid grid-cols-3 gap-1.5">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k, i) => k === '' ? <span key={i} /> : (
-          <button key={i} onClick={() => k === 'del' ? setPin((p) => p.slice(0, -1)) : setPin((p) => (p + k).slice(0, 6))}
+          <button key={i} disabled={busy} aria-label={k === 'del' ? 'Delete digit' : k}
+            onClick={() => k === 'del' ? setPin((p) => p.slice(0, -1)) : setPin((p) => (p + k).slice(0, 4))}
             className="h-14 rounded-xl bg-[var(--color-surface-2)] border border-[var(--color-line)] text-xl font-black grid place-items-center active:scale-95 transition-transform">
             {k === 'del' ? <Delete size={19} /> : k}
           </button>
         ))}
       </div>
-      <button onClick={() => onVerify(pin)} disabled={pin.length < 4}
-        className="w-full h-12 mt-3 rounded-xl bg-[var(--color-brand)] text-white font-black text-sm disabled:opacity-30">Authorise</button>
+      <button onClick={() => void submit()} disabled={!ready}
+        className="w-full h-12 mt-3 rounded-xl bg-[var(--color-brand)] text-white font-black text-sm disabled:opacity-30">{busy ? 'Checking…' : 'Authorise'}</button>
     </Shell>
   );
 }
