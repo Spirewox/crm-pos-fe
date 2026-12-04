@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.fudfarmer.salesos.pos",
+      "sha256_cert_fingerprints": [
+        "D5:FD:01:84:C7:B9:29:07:F0:62:C0:EB:22:2B:2E:E9:6A:2B:B7:A9:20:C8:98:BC:1A:C8:59:71:F9:FD:A8:CF"
+      ]
+    }
+  }
+]
