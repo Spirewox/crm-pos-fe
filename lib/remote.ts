@@ -120,11 +120,15 @@ export async function fetchDeviceStatus(deviceId: string) {
   );
 }
 
+/**
+ * Starts registration. The backend issues the till's id (`deviceId` in the reply): a till it
+ * already knows keeps its id, a new one gets a fresh id. Use the returned id from here on.
+ */
 export async function registrationOptions(deviceId: string, code: string) {
-  return sendJson<{ options: Record<string, unknown> }>(
+  return sendJson<{ options: Record<string, unknown>; deviceId?: string }>(
     '/pos/devices/register/options',
     'POST',
-    { deviceId, code },
+    { deviceId, code, issueId: true },
     false,
   );
 }

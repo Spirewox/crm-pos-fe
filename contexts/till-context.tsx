@@ -63,7 +63,7 @@ type TillContextValue = {
   manualSync: () => Promise<void>;
   copyPayloadForCrm: () => Promise<void>;
   deviceAccess: 'unknown' | 'enroll' | 'passkey' | 'legacy';
-  markEnrolled: (credentialId: string, label: string | undefined, location: RemoteStore) => Promise<void>;
+  markEnrolled: (credentialId: string, label: string | undefined, location: RemoteStore, deviceId: string) => Promise<void>;
 };
 
 const TillContext = createContext<TillContextValue | null>(null);
@@ -184,9 +184,10 @@ export function TillProvider({ children }: { children: React.ReactNode }) {
     return { hasShift: false };
   }, []);
 
-  const markEnrolled = useCallback(async (credentialId: string, label: string | undefined, location: RemoteStore) => {
+  const markEnrolled = useCallback(async (credentialId: string, label: string | undefined, location: RemoteStore, deviceId: string) => {
     if (!store) return;
-    const next = { ...applyRemoteStore(store, location), credentialId, deviceLabel: label || store.deviceLabel };
+    // The backend issues the till id at registration; it replaces the temporary local one.
+    const next = { ...applyRemoteStore(store, location), deviceId, credentialId, deviceLabel: label || store.deviceLabel };
     await saveStore(next);
     // Previous cashier sessions and cached staff must not survive enrollment.
     clearPinToken();

@@ -22,7 +22,7 @@ export function EnrollTill({
   onEnrolled,
 }: {
   store: StoreProfile;
-  onEnrolled: (credentialId: string, label: string | undefined, location: RemoteStore) => Promise<void> | void;
+  onEnrolled: (credentialId: string, label: string | undefined, location: RemoteStore, deviceId: string) => Promise<void> | void;
 }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,21 +45,23 @@ export function EnrollTill({
     setElapsed(0);
     setBusy(true);
     try {
-      const { options } = await registrationOptions(store.deviceId, trimmed);
+      const started = await registrationOptions(store.deviceId, trimmed);
+      const { options } = started;
+      const deviceId = started.deviceId || store.deviceId;
       setStep(1);
       const response = await startRegistration({ optionsJSON: options as never });
       setStep(2);
       const enrolled = await enrollDevice({
-        deviceId: store.deviceId,
+        deviceId,
         code: trimmed,
         label: store.deviceLabel,
         response,
       });
       setStep(3);
-      const locations = await fetchStores(store.deviceId);
+      const locations = await fetchStores(deviceId);
       const location = locations.find((item) => item.id === enrolled.hubId);
       if (!location) throw new Error('The till was registered, but its location could not be loaded. Please reload to finish setup.');
-      await onEnrolled(enrolled.credentialId, enrolled.label, location);
+      await onEnrolled(enrolled.credentialId, enrolled.label, location, enrolled.deviceId || deviceId);
       toast.success('This till is registered');
     } catch (err) {
       const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
