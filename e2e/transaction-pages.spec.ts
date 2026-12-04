@@ -197,7 +197,7 @@ test('failed checkout settings never fall back to Bachs and Retry restores stand
   await page.getByRole('button', { name: 'Ada', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Customer checkout' })).toBeVisible();
   await expect(page.getByText('No Moniepoint terminal configured for this till.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Squad is not configured.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Squad/ })).toHaveCount(0);
   await expect(page.getByText('Bachs', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Confirm payment received', exact: true })).toBeEnabled();
   await expect(page.getByText('Transfer received', { exact: true })).toHaveCount(0);

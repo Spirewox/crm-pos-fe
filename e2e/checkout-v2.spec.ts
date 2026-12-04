@@ -79,7 +79,7 @@ test('creates a named customer without a phone and permits manual collection wit
   expect(state.createdCustomers).toEqual([{ name: 'Ada' }]);
   const checkout = page.getByRole('dialog', { name: 'Customer checkout' });
   await expect(checkout.getByRole('button', { name: 'Moniepoint card' })).toBeDisabled();
-  await expect(checkout.getByRole('button', { name: 'Squad transfer' })).toBeDisabled();
+  await expect(checkout.getByRole('button', { name: /Squad/ })).toHaveCount(0);
   await checkout.getByRole('button', { name: 'Confirm payment received', exact: true }).click();
   await page.getByLabel('Receiving account', { exact: true }).fill('Cash drawer');
   await page.getByLabel('Actual method', { exact: true }).selectOption('Cash');
