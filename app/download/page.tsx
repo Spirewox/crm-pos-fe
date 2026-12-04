@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Download, LoaderCircle, RefreshCw, ShieldCheck, Smartphone, WifiOff } from 'lucide-react';
+import { Download, LoaderCircle, RefreshCw, Smartphone, WifiOff } from 'lucide-react';
 import { SalesOsBrand } from '@/components/brand';
 import { ThemeToggle } from '@/components/theme-provider';
 import { fetchAndroidApp, type AndroidAppRelease } from '@/lib/remote';
@@ -127,10 +127,6 @@ export default function DownloadPage() {
             ))}
           </ol>
 
-          <p className="mt-5 flex items-start gap-2 text-xs leading-5 text-[var(--color-ink-dim)]">
-            <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-brand)]" />
-            No Google account needed. Each till is tied to its terminal with a key only that device holds.
-          </p>
         </div>
         <p className="mt-4 text-center text-sm text-[var(--color-ink-dim)]">
           On a computer?{' '}
