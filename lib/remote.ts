@@ -92,11 +92,25 @@ export async function fetchStaff(hubId?: string, deviceId?: string): Promise<Cas
   }));
 }
 
+export const CATALOG_PAGE_SIZE = 24;
+
 export async function fetchCatalog(hubId: string, deviceId?: string): Promise<PosProduct[]> {
-  const params = new URLSearchParams({ hubId });
-  if (deviceId) params.set('deviceId', deviceId);
-  const res = await getJson<{ data: PosProduct[] }>(`/pos/catalog?${params}`);
-  return res.data ?? [];
+  const items = new Map<string, PosProduct>();
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const params = new URLSearchParams({ hubId, limit: String(CATALOG_PAGE_SIZE) });
+    if (deviceId) params.set('deviceId', deviceId);
+    if (cursor) params.set('cursor', cursor);
+    const page = await getJson<{ data: PosProduct[]; nextCursor?: string | null }>('/pos/catalog?' + params);
+    for (const item of page.data ?? []) items.set(item.id, item);
+    cursor = page.nextCursor ?? undefined;
+    if (cursor) {
+      if (cursors.has(cursor)) throw new Error('Catalog pagination repeated a cursor');
+      cursors.add(cursor);
+    }
+  } while (cursor);
+  return [...items.values()];
 }
 
 export async function bindDevice(input: { deviceId: string; hubId: string; label?: string }) {

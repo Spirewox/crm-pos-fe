@@ -13,7 +13,7 @@ import { PosProduct, PosCustomer, PosSale, HeldSale, IssueType } from '@/lib/typ
 import { recordSale, saveHeld, deleteHeld, saveAssist, replaceCatalog } from '@/lib/db';
 import { flushOutbox } from '@/lib/sync';
 import { CartLine, computeTotals, cartCount, lineKey, lineTotal, toSaleLines, newSaleId, pctToAmount, maxDiscountPctInCart, snapCartonQty } from '@/lib/cart';
-import { fetchCatalog, quoteSale, listPosTransfers, refreshPosTransfer, verifySupervisor, type PosTransfer, type SupervisorApproval } from '@/lib/remote';
+import { CATALOG_PAGE_SIZE, fetchCatalog, quoteSale, listPosTransfers, refreshPosTransfer, verifySupervisor, type PosTransfer, type SupervisorApproval } from '@/lib/remote';
 import { buildReport, ShiftReport } from '@/lib/shift';
 import { fmt } from '@/lib/money';
 import { cacheReceipt } from '@/lib/transactions';
@@ -104,6 +104,7 @@ function SellScreen() {
 
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
+  const [visibleLimit, setVisibleLimit] = useState(CATALOG_PAGE_SIZE);
   const [customer, setCustomer] = useState<PosCustomer | null>(draft.customer);
   const [orderDiscount, setOrderDiscount] = useState(draft.orderDiscount);
   useEffect(() => {
@@ -630,9 +631,13 @@ function SellScreen() {
               </button>
             ))}
           </div>
-          <div className="flex-1 overflow-y-auto px-4 pb-5 sm:px-5">
+          <div className="flex-1 overflow-y-auto px-4 pb-5 sm:px-5" onScroll={({ currentTarget }) => {
+            if (currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 240) {
+              setVisibleLimit(limit => limit < visible.length ? limit + CATALOG_PAGE_SIZE : limit);
+            }
+          }}>
             <div className="product-grid grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-4">
-              {visible.map((p) => {
+              {visible.slice(0, visibleLimit).map((p) => {
                 const batches = (p.batches || []).filter((b) => b.quantityRemaining > 0);
                 const low = (p.stock || 0) <= 0;
                 return (
@@ -648,6 +653,9 @@ function SellScreen() {
                   </button>
                 );
               })}
+              {visible.length > visibleLimit && (
+                <button className="secondary-action col-span-full" onClick={() => setVisibleLimit(limit => limit + CATALOG_PAGE_SIZE)}>Load more products</button>
+              )}
               {visible.length === 0 && <p className="col-span-full py-10 text-center text-sm text-[var(--color-ink-dim)]">No products match.</p>}
             </div>
           </div>

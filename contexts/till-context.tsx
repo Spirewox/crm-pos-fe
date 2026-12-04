@@ -128,12 +128,10 @@ export function TillProvider({ children }: { children: React.ReactNode }) {
       try {
         const hubId = s.hubId || s.storeId;
         if (hubId && access !== 'enroll' && navigator.onLine) {
-          const [staff, remoteCatalog] = await Promise.all([
-            fetchStaff(hubId, s.deviceId),
-            fetchCatalog(hubId, s.deviceId),
+          await Promise.allSettled([
+            fetchStaff(hubId, s.deviceId).then(replaceCashiers),
+            fetchCatalog(hubId, s.deviceId).then(replaceCatalog),
           ]);
-          if (staff.length) await replaceCashiers(staff);
-          if (remoteCatalog.length) await replaceCatalog(remoteCatalog);
         }
       } catch {
         // Offline: keep IndexedDB cache.
@@ -184,6 +182,21 @@ export function TillProvider({ children }: { children: React.ReactNode }) {
     return { hasShift: false };
   }, []);
 
+  const syncLocationData = useCallback(async (hubId: string, deviceId: string) => {
+    const [staffResult, catalogResult] = await Promise.allSettled([
+      fetchStaff(hubId, deviceId).then(async staff => {
+        await replaceCashiers(staff);
+        setCashiers(staff);
+      }),
+      fetchCatalog(hubId, deviceId).then(async items => {
+        await replaceCatalog(items);
+        setCatalog(items);
+      }),
+    ]);
+    if (staffResult.status === 'rejected') toast.error('Could not load staff. Using cached staff.');
+    if (catalogResult.status === 'rejected') toast.error('Could not load products. Using cached products.');
+  }, []);
+
   const markEnrolled = useCallback(async (credentialId: string, label: string | undefined, location: RemoteStore, deviceId: string) => {
     if (!store) return;
     // The backend issues the till id at registration; it replaces the temporary local one.
@@ -200,20 +213,9 @@ export function TillProvider({ children }: { children: React.ReactNode }) {
     setCashiers([]);
     setCatalog([]);
     setStore(next);
-    try {
-      const [staff, items] = await Promise.all([
-        fetchStaff(location.id, next.deviceId),
-        fetchCatalog(location.id, next.deviceId),
-      ]);
-      await replaceCashiers(staff);
-      await replaceCatalog(items);
-      setCashiers(staff);
-      setCatalog(items);
-    } catch {
-      toast.error('Till registered. Reload to retry loading staff and products for this location.');
-    }
+    await syncLocationData(location.id, next.deviceId);
     setDeviceAccess('passkey');
-  }, [store]);
+  }, [store, syncLocationData]);
 
   const logout = useCallback(() => {
     setCashier(null);
@@ -234,23 +236,12 @@ export function TillProvider({ children }: { children: React.ReactNode }) {
         hubId: next.hubId || next.storeId || remote.id,
         label: next.deviceLabel,
       });
-      const hubId = next.hubId || next.storeId;
-      const [staff, remoteCatalog] = await Promise.all([
-        fetchStaff(hubId, next.deviceId),
-        hubId ? fetchCatalog(hubId, next.deviceId) : Promise.resolve([]),
-      ]);
-      if (staff.length) {
-        await replaceCashiers(staff);
-        setCashiers(staff);
-      }
-      if (remoteCatalog.length) {
-        await replaceCatalog(remoteCatalog);
-        setCatalog(remoteCatalog);
-      }
     } catch {
-      toast.error('Could not pull staff for this location. Using cached till data.');
+      toast.error('Could not bind this till to the location.');
+      return;
     }
-  }, [store]);
+    await syncLocationData(next.hubId || next.storeId || remote.id, next.deviceId);
+  }, [store, syncLocationData]);
 
   const openShift = useCallback(async (openingFloat: number) => {
     if (!cashier || !store) return;
