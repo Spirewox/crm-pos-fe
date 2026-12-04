@@ -103,6 +103,17 @@ export async function bindDevice(input: { deviceId: string; hubId: string; label
   return sendJson('/pos/devices/bind', 'POST', input, false);
 }
 
+/** The Android POS app build the API serves (crm-pos-be POS_ANDROID_* settings), for /download. */
+export type AndroidAppRelease = {
+  minVersionCode: number | null;
+  latestVersionCode: number | null;
+  updateUrl: string | null;
+};
+
+export async function fetchAndroidApp() {
+  return getJson<AndroidAppRelease>('/pos/app/android');
+}
+
 export async function fetchDeviceStatus(deviceId: string) {
   return getJson<{ registered: boolean; passkey: boolean }>(
     `/pos/devices/status?deviceId=${encodeURIComponent(deviceId)}`,
