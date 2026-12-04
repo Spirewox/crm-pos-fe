@@ -43,5 +43,8 @@ export const cancelCheckout = (id: string) => sendJson<Checkout>(`/pos/checkouts
 export const listCheckouts = (before?: string) => getJson<{ data: Checkout[]; nextCursor: string | null }>(`/pos/checkouts${before ? '?before=' + encodeURIComponent(before) : ''}`, true);
 export const customerCredits = (id: string) => getJson<{ data: CustomerCredit[] }>(`/pos/customers/${encodeURIComponent(id)}/credits`, true);
 export const createRepayment = (input: Record<string, unknown>) => sendJson<Checkout>('/pos/credit-collections', 'POST', input);
+export type CompletedCheckout = { id: string; clientSaleId: string; kind: 'sale' | 'repayment'; status: 'completed'; receipt: PosSale | null; confirmedAt: string };
+/** Receipts completed at or after `since` (server time, oldest first). */
+export const completedCheckoutsSince = (since: string) => getJson<{ data: CompletedCheckout[]; hasMore: boolean }>(`/pos/checkouts?completedSince=${encodeURIComponent(since)}`, true);
 export const checkoutReviews = () => getJson<{ data: Array<{ id: string; provider: string; reference: string; amountKobo: number; reason: string }> }>('/pos/checkouts/reviews', true);
 

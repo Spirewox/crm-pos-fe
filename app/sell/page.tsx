@@ -48,6 +48,9 @@ export default function SellPage() {
 
 function SellScreen() {
   const { enabled: liveEnabled, connected: liveConnected, setActivity, sound, toggleSound, notices } = useLiveTill();
+  const liveConnectedRef = useRef(liveConnected);
+  useEffect(() => { liveConnectedRef.current = liveConnected; }, [liveConnected]);
+  const paymentNotices = notices.filter(notice => notice.kind === 'payment-confirmed').map(notice => notice.id).join(',');
   const router = useRouter();
   const {
     store, catalog, setCatalog, customers, cashier, shift, sales, held, assists,
@@ -143,21 +146,36 @@ function SellScreen() {
     void cacheReceipt(receipt).then(() => { setLastSale(null); router.push('/history/' + encodeURIComponent(receipt.id)); }).catch(() => toast.error('Could not open receipt. Retry from Transactions.'));
   }, [lastSale, router]);
   useEffect(() => { if (online && cashier) { void checkoutOptions().then(options => { setOptionsError(''); setV2Options(options); }).catch(() => { setV2Options(null); setOptionsError('Could not load checkout settings.'); }); } }, [online, cashier?.id, optionsRetry]);
+  // Catch up on payments that completed while this till wasn't watching. Each pass asks only for
+  // checkouts completed since the last one seen (see lib/checkout-history), never the whole history.
+  const recoverReceipts = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => {
     if (!online || !v2Options) return;
     let active = true, running = false;
     const recover = async () => { if (running) return; running = true;
-      try { const receipts = await recoverCheckoutReceipts(store?.deviceId || ''); if (!active) return;
+      try { const receipts = await recoverCheckoutReceipts(store?.deviceId || '', cashier?.id || ''); if (!active) return;
         for (const receipt of receipts) if (!sales.some(sale => sale.id === receipt.id) && !completedCheckouts.current.has(receipt.id)) {
           completedCheckouts.current.add(receipt.id);
-          if (receiptBaseline.current && !liveConnected) toast.success(receipt.kind === 'repayment' ? `Credit repayment received: ${receipt.customerName || 'Customer'} · #${receipt.id}` : `Payment received: ${receipt.customerName || 'Customer'} · #${receipt.id}`, { id: `payment:${receipt.id}`, action: { label: 'View receipt', onClick: () => { setShowCheckout(false); setLastSale(receipt); } } });
+          if (receiptBaseline.current && !liveConnectedRef.current) toast.success(receipt.kind === 'repayment' ? `Credit repayment received: ${receipt.customerName || 'Customer'} · #${receipt.id}` : `Payment received: ${receipt.customerName || 'Customer'} · #${receipt.id}`, { id: `payment:${receipt.id}`, action: { label: 'View receipt', onClick: () => { setShowCheckout(false); setLastSale(receipt); } } });
         }
         receiptBaseline.current = true; await refreshSyncState();
       } catch { /* Existing receipts remain available offline. */ } finally { running = false; }
     };
-    void recover(); const timer = setInterval(() => void recover(), 15000);
-    return () => { active = false; clearInterval(timer); };
-  }, [online, Boolean(v2Options), store?.deviceId, liveConnected]);
+    recoverReceipts.current = recover;
+    void recover();
+    const onVisible = () => { if (document.visibilityState === 'visible') void recover(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { active = false; recoverReceipts.current = null; document.removeEventListener('visibilitychange', onVisible); };
+  }, [online, Boolean(v2Options), store?.deviceId, cashier?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The live socket announces payments, so poll only while it is down. On (re)connect, catch up once.
+  useEffect(() => {
+    if (!online || !v2Options) return;
+    if (liveConnected) { void recoverReceipts.current?.(); return; }
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void recoverReceipts.current?.(); }, 60_000);
+    return () => clearInterval(timer);
+  }, [online, Boolean(v2Options), liveConnected]);
+  // A payment notice arrived on the live socket: fetch its receipt now.
+  useEffect(() => { if (paymentNotices) void recoverReceipts.current?.(); }, [paymentNotices]);
   const settlingTransfers = useRef(new Set<string>());
   const notifiedTransfers = useRef(new Set<string>());
 
