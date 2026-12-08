@@ -157,7 +157,7 @@ function SellScreen() {
       try { const receipts = await recoverCheckoutReceipts(store?.deviceId || '', cashier?.id || ''); if (!active) return;
         for (const receipt of receipts) if (!sales.some(sale => sale.id === receipt.id) && !completedCheckouts.current.has(receipt.id)) {
           completedCheckouts.current.add(receipt.id);
-          if (receiptBaseline.current && !liveConnectedRef.current) toast.success(receipt.kind === 'repayment' ? `Credit repayment received: ${receipt.customerName || 'Customer'} · #${receipt.id}` : `Payment received: ${receipt.customerName || 'Customer'} · #${receipt.id}`, { id: `payment:${receipt.id}`, action: { label: 'View receipt', onClick: () => { setShowCheckout(false); setLastSale(receipt); } } });
+          if (receiptBaseline.current && !liveConnectedRef.current && receipt.paymentMode !== 'full_credit') toast.success(receipt.kind === 'repayment' ? `Credit repayment received: ${receipt.customerName || 'Customer'} · #${receipt.id}` : `Payment received: ${receipt.customerName || 'Customer'} · #${receipt.id}`, { id: `payment:${receipt.id}`, action: { label: 'View receipt', onClick: () => { setShowCheckout(false); setLastSale(receipt); } } });
         }
         receiptBaseline.current = true; await refreshSyncState();
       } catch { /* Existing receipts remain available offline. */ } finally { running = false; }

@@ -89,7 +89,7 @@ export function CheckoutModal({ cart, checkout, options, onCreated, onUpdate, on
       <header className="flex items-center justify-between"><h2 className="text-lg font-black">{row?.kind === 'repayment' ? 'Credit repayment' : 'Customer checkout'}</h2><button aria-label="Close checkout" disabled={busy} onClick={onClose} className="grid h-11 w-11 place-items-center"><X size={20} /></button></header>
       <p className="text-sm">{row?.customerName || String(initialCart?.customerName || '')}</p>
       <p className="mt-3 text-2xl font-black">{fmt(total)}</p>
-      {row && <p className="mt-1 text-sm">{row.status === 'completed' ? 'Recorded — receipt is available in Sales.' : row.status === 'cancelled' ? 'Checkout cancelled' : `To collect now: ${fmt(row.dueKobo)}`}</p>}
+      {row && <p className="mt-1 text-sm">{row.status === 'completed' ? (row.paymentMode === 'full_credit' ? 'Recorded as full credit. No payment was recorded.' : 'Recorded — receipt is available in Sales.') : row.status === 'cancelled' ? 'Checkout cancelled' : `To collect now: ${fmt(row.dueKobo)}`}</p>}
       {row?.creditKobo ? <p className="text-sm">Outstanding credit: {fmt(row.creditKobo)}</p> : null}
       {!row && <div className="mt-4 space-y-3">
         <label className="block text-sm font-bold">Payment mode<select aria-label="Payment mode" disabled={busy} className={inputStyle} value={mode} onChange={e => setMode(e.target.value as CheckoutMode)}>
@@ -99,6 +99,7 @@ export function CheckoutModal({ cart, checkout, options, onCreated, onUpdate, on
         {mode !== 'full_payment' && <label className="block text-sm font-bold">Repayment due date<input className={inputStyle} aria-label="Repayment due date" type="date" required value={dueDate} onChange={e => setDueDate(e.target.value)} /></label>}
         {mode === 'full_credit' && <button className={actionStyle} disabled={busy || !dueDate} onClick={() => void run(ensureCheckout)}>Record full-credit sale</button>}
       </div>}
+      {row?.transferGraceUntil && <p role="status" className="mt-2 text-sm">The terminal timed out. Confirm a verified transfer before the checkout converts to full credit.</p>}
       {(!row || !['completed', 'cancelled'].includes(row.status)) && mode !== 'full_credit' && <div className="mt-4 space-y-3">
         {switchTo && <div role="alert" className="space-y-2 rounded-lg border border-[var(--color-line)] p-3 text-sm">
           <p>The earlier payment may still go through. Sending another request could charge the customer twice.</p>

@@ -9,7 +9,7 @@ export type CheckoutAttempt = { id: string; clientAttemptId: string; reference: 
   instructions: { bankName: string; accountName: string; accountNumber: string } | null };
 export type Checkout = { id: string; clientSaleId: string; kind: 'sale' | 'repayment'; customerId: string; customerName: string;
   status: 'awaiting' | 'completed' | 'cancelled' | 'review'; paymentMode: CheckoutMode; totalKobo: number; dueKobo: number; creditKobo: number;
-  dueDate?: string; receipt: PosSale | null; attempts: CheckoutAttempt[]; canConfirmReceived: boolean; reviewReason: string | null; createdAt: string };
+  transferGraceUntil?: string | null; dueDate?: string; receipt: PosSale | null; attempts: CheckoutAttempt[]; canConfirmReceived: boolean; reviewReason: string | null; createdAt: string };
 export type CustomerCredit = { id: string; saleReference: string; amountKobo: number; dueDate: string; status: string };
 
 export async function checkoutOptions() {
@@ -48,3 +48,8 @@ export type CompletedCheckout = { id: string; clientSaleId: string; kind: 'sale'
 export const completedCheckoutsSince = (since: string) => getJson<{ data: CompletedCheckout[]; hasMore: boolean }>(`/pos/checkouts?completedSince=${encodeURIComponent(since)}`, true);
 export const checkoutReviews = () => getJson<{ data: Array<{ id: string; provider: string; reference: string; amountKobo: number; reason: string }> }>('/pos/checkouts/reviews', true);
 
+
+export type TransferReminder = { id: string; reference: string; customerName: string; totalKobo: number };
+export const claimTransferReminder = () => sendJson<{ data: TransferReminder | null }>('/pos/checkouts/transfer-reminders/claim', 'POST', {});
+export const snoozeTransferReminder = (id: string) => sendJson('/pos/checkouts/' + encodeURIComponent(id) + '/transfer-reminder/snooze', 'POST', {});
+export const resolveTransferCredit = (id: string, input: Record<string, unknown>) => sendJson('/pos/checkouts/' + encodeURIComponent(id) + '/transfer-credit/resolve', 'POST', input);
