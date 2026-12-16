@@ -12,7 +12,7 @@ import {
 import { PosProduct, PosCustomer, PosSale, HeldSale, IssueType } from '@/lib/types';
 import { recordSale, saveHeld, deleteHeld, saveAssist, replaceCatalog } from '@/lib/db';
 import { flushOutbox } from '@/lib/sync';
-import { CartLine, computeTotals, cartCount, lineKey, lineTotal, toSaleLines, newSaleId, pctToAmount, maxDiscountPctInCart, snapCartonQty } from '@/lib/cart';
+import { CartLine, computeTotals, cartCount, lineKey, lineTotal, toSaleLines, newSaleId, saleRefPrefix, pctToAmount, maxDiscountPctInCart, snapCartonQty } from '@/lib/cart';
 import { CATALOG_PAGE_SIZE, fetchCatalog, quoteSale, listPosTransfers, refreshPosTransfer, verifySupervisor, type PosTransfer, type SupervisorApproval } from '@/lib/remote';
 import { buildReport, ShiftReport } from '@/lib/shift';
 import { fmt } from '@/lib/money';
@@ -336,7 +336,7 @@ function SellScreen() {
   const beginPayment = (selectedCustomer = customer) => {
     if (needsDiscountApproval && !discountApproved) { setDiscountGate(true); return; }
     if (v2Options) {
-      setCheckoutCart({ clientSaleId: newSaleId(store!.deviceId), customerId: selectedCustomer!.id, customerName: selectedCustomer!.name,
+      setCheckoutCart({ clientSaleId: newSaleId(saleRefPrefix(store!.deviceId)), customerId: selectedCustomer!.id, customerName: selectedCustomer!.name,
         hubId: store!.hubId || store!.storeId, deviceId: store!.deviceId, shiftId: shift?.id, total,
         orderDiscount, lines: toSaleLines(lines).map(line => ({
           productId: line.productId,
@@ -372,7 +372,7 @@ function SellScreen() {
     setDiscountApproved(true);
     setDiscountGate(false);
     if (v2Options) {
-      setCheckoutCart({ clientSaleId: newSaleId(store!.deviceId), customerId: customer!.id, customerName: customer!.name,
+      setCheckoutCart({ clientSaleId: newSaleId(saleRefPrefix(store!.deviceId)), customerId: customer!.id, customerName: customer!.name,
         hubId: store!.hubId || store!.storeId, deviceId: store!.deviceId, shiftId: shift?.id, total, orderDiscount,
         lines: toSaleLines(lines).map(line => ({
           productId: line.productId,

@@ -111,6 +111,14 @@ export const toSaleLines = (lines: CartLine[]): PosSaleLine[] =>
     saleWeightKg: l.saleUnit === 'Carton' ? l.saleWeightKg : undefined,
   }));
 
-/** Client-generated, collision-free across tills. */
+/**
+ * The part of a sale reference that names the till. Tills registered before the backend issued
+ * ids still carry their own "dev-" id; the prefix is dropped so references don't read as test
+ * data. The rest of that id is unique on its own, and the backend never issues a "dev-" id's
+ * remainder to another till.
+ */
+export const saleRefPrefix = (deviceId: string) => deviceId.replace(/^dev-/, '');
+
+/** Client-generated, collision-free across tills. Pass `saleRefPrefix(deviceId)`. */
 export const newSaleId = (deviceId: string) =>
   `${deviceId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
