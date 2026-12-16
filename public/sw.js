@@ -105,6 +105,8 @@ self.addEventListener('push', (event) => {
     tag: typeof data.tag === 'string' ? data.tag : undefined,
     icon: '/icon.svg',
     badge: '/icon.svg',
+    // A rejected or cancelled payment review needs the cashier: keep it on screen until handled.
+    requireInteraction: data.kind === 'payment-review-rejected' || data.kind === 'payment-review-cancelled',
     data: { url },
   }));
 });

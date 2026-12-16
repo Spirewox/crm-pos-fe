@@ -11,7 +11,8 @@ import type { PosRole } from './permissions';
 export type CashierRole = PosRole;
 export type PaymentMethod = 'Cash' | 'Transfer' | 'Card' | 'Credit' | 'Other';
 export type SyncState = 'pending' | 'syncing' | 'synced' | 'failed';
-export type SaleStatus = 'completed' | 'refunded' | 'voided';
+/** `payment_review` marks a provisional receipt: the payment is still being checked. */
+export type SaleStatus = 'completed' | 'refunded' | 'voided' | 'payment_review';
 
 export interface StoreProfile {
   id: 'store';

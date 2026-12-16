@@ -7,6 +7,8 @@ import { ShiftReport } from '@/lib/shift';
 import { fmt, toKobo } from '@/lib/money';
 import { ThermalDocument, ThermalRow } from './thermal-document';
 import { receiptDate, receiptQuantity } from '@/lib/receipt';
+import type { Checkout } from '@/lib/checkouts';
+import { reviewStateLabels } from '@/lib/payment-review';
 
 /* ????????????????????????????????? Numeric keypad shared by the money dialogs ????????????????????????????????? */
 export function MoneyPad({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -67,10 +69,12 @@ const Row = ({ label, value, bold, tone }: { label: string; value: string; bold?
   );
 
 export function ReportModal({
-  report, store, kind, onClose, onConfirmClose,
+  report, store, kind, onClose, onConfirmClose, openReviews,
 }: {
   report: ShiftReport; store: StoreProfile; kind: 'X' | 'Z';
   onClose: () => void; onConfirmClose?: (countedKobo: number) => void;
+  /** This cashier's payments still under review, checked when closing the shift. */
+  openReviews?: Checkout[] | 'loading' | 'error' | null;
 }) {
   const [counted, setCounted] = useState('');
   const [preview, setPreview] = useState(false);
@@ -132,6 +136,8 @@ export function ReportModal({
         </div>
       )}
 
+      {kind === 'Z' && <OpenReviewWarning reviews={openReviews} />}
+
       <div className="flex gap-2 mt-4">
         <button onClick={() => setPreview(true)} className="flex-1 h-12 rounded-xl border border-[var(--color-line)] font-bold text-xs inline-flex items-center justify-center gap-1.5">
           <Printer size={14} /> Preview / print
@@ -144,6 +150,31 @@ export function ReportModal({
             </button>}
       </div>
     </Shell>
+  );
+}
+
+/** Closing the shift is still allowed; the reviews carry on and the cashier is told about them. */
+function OpenReviewWarning({ reviews }: { reviews?: Checkout[] | 'loading' | 'error' | null }) {
+  if (!reviews) return null;
+  if (reviews === 'loading') return <p role="status" className="mt-4 text-xs text-[var(--color-ink-dim)]">Checking for payments under review…</p>;
+  if (reviews === 'error') return <p role="status" className="mt-4 text-xs text-[var(--color-ink-dim)]">Could not check for payments under review. You can still close the shift; check Transactions later.</p>;
+  if (!reviews.length) return null;
+  return (
+    <section role="alert" aria-label="Payments under review" className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+      <p className="flex items-start gap-1.5 font-bold"><AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-400" />
+        {reviews.length === 1 ? '1 payment is' : `${reviews.length} payments are`} still under review</p>
+      <p className="mt-1">You can close the shift. A reviewer still has to approve these; rejected ones need to be submitted again.</p>
+      <ul className="mt-2 space-y-1">
+        {reviews.map((row) => {
+          const last = row.paymentReview?.submissions.at(-1);
+          const state = row.paymentReview?.state;
+          return <li key={row.id} className="flex justify-between gap-2">
+            <span className="min-w-0 break-all">{row.customerName || 'Customer'} · #{row.clientSaleId} · {state ? reviewStateLabels[state] ?? state : 'Under review'}</span>
+            <span className="shrink-0 font-bold">{fmt(last?.amountKobo ?? row.dueKobo)}</span>
+          </li>;
+        })}
+      </ul>
+    </section>
   );
 }
 

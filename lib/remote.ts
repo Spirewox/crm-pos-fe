@@ -71,6 +71,15 @@ export async function sendJson<T>(path: string, method: string, body: unknown, a
   return readJson<T>(res);
 }
 
+/** multipart/form-data request (the browser sets the boundary header). */
+export async function sendForm<T>(path: string, body: FormData, method = 'POST'): Promise<T> {
+  const headers: Record<string, string> = {};
+  const token = getPinToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_URL}${path}`, { method, headers, body, signal: AbortSignal.timeout(60_000) });
+  return readJson<T>(res);
+}
+
 export async function fetchStores(deviceId?: string): Promise<RemoteStore[]> {
   const q = deviceId ? `?deviceId=${encodeURIComponent(deviceId)}` : '';
   const res = await getJson<{ data: RemoteStore[] }>(`/pos/locations${q}`);

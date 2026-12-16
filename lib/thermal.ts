@@ -15,6 +15,8 @@ export const thermalStyles = `
 body:has(> .thermal-document) > :not(.thermal-document) { display: none; }
 .receipt-preview { width: 58mm; box-sizing: border-box; }
 .receipt-total { font-weight: 800; font-size: 13px; }
+.receipt-review-banner { border: 2px solid #000; padding: 4px; margin-bottom: 8px; text-align: center; }
+.receipt-review-banner p:first-child { font-size: 14px; font-weight: 800; }
 @media print {
   @page { size: auto; margin: 0; }
   html, body { width: auto !important; min-width: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; background: #fff !important; }

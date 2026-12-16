@@ -19,7 +19,8 @@ import { fmt } from '@/lib/money';
 import { cacheReceipt } from '@/lib/transactions';
 import { CheckoutModal } from '@/components/checkout-modal';
 import { RepayCreditModal } from '@/components/checkout-activity';
-import { checkoutOptions, type Checkout, type CheckoutOptions } from '@/lib/checkouts';
+import { checkoutOptions, openPaymentReviews, type Checkout, type CheckoutOptions } from '@/lib/checkouts';
+import { ownOpenReviews } from '@/components/payment-review-list';
 import { recoverCheckoutReceipts } from '@/lib/checkout-history';
 import { confirmedTransferSale } from '@/lib/receipt';
 import { ReportModal, PinGate } from '@/components/shift-panels';
@@ -31,7 +32,7 @@ import { UnitPicker } from '@/components/unit-picker';
 import { RequireShift } from '@/components/route-guards';
 import { SellSkeleton } from '@/components/skeletons';
 import { useTill } from '@/contexts/till-context';
-import { useLiveTill } from '@/contexts/live-till-context';
+import { REVIEW_ALERT_KINDS, useLiveTill } from '@/contexts/live-till-context';
 import { PushToggle } from '@/components/push-toggle';
 import { newAssistId } from '@/lib/assist';
 import { can, canFully, roleLabel } from '@/lib/permissions';
@@ -51,6 +52,7 @@ function SellScreen() {
   const liveConnectedRef = useRef(liveConnected);
   useEffect(() => { liveConnectedRef.current = liveConnected; }, [liveConnected]);
   const paymentNotices = notices.filter(notice => notice.kind === 'payment-confirmed').map(notice => notice.id).join(',');
+  const reviewNotices = notices.filter(notice => REVIEW_ALERT_KINDS.includes(notice.kind)).map(notice => notice.id).join(',');
   const router = useRouter();
   const {
     store, catalog, setCatalog, customers, cashier, shift, sales, held, assists,
@@ -177,6 +179,22 @@ function SellScreen() {
   }, [online, Boolean(v2Options), liveConnected]);
   // A payment notice arrived on the live socket: fetch its receipt now.
   useEffect(() => { if (paymentNotices) void recoverReceipts.current?.(); }, [paymentNotices]);
+  // This cashier's sales sent for payment review and not settled yet (badge on Checkouts).
+  const [openReviews, setOpenReviews] = useState<Checkout[]>([]);
+  const [closeReviews, setCloseReviews] = useState<Checkout[] | 'loading' | 'error' | null>(null);
+  const cashierId = cashier?.id;
+  useEffect(() => {
+    if (!online || !cashierId) return;
+    let active = true;
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      void openPaymentReviews().then(page => { if (active) setOpenReviews(ownOpenReviews(page.data, cashierId)); }).catch(() => undefined);
+    };
+    load();
+    const timer = setInterval(load, 120_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [online, cashierId, reviewNotices, showCheckout]);
+  const rejectedReviews = openReviews.filter(row => row.paymentReview?.state === 'rejected').length;
   const settlingTransfers = useRef(new Set<string>());
   const notifiedTransfers = useRef(new Set<string>());
 
@@ -466,6 +484,11 @@ function SellScreen() {
   const showReport = (kind: 'X' | 'Z') => {
     if (!shift) return;
     setReport({ data: buildReport(shift, sales), kind });
+    if (kind !== 'Z') { setCloseReviews(null); return; }
+    // Warn (never block) when this cashier still has payments under review.
+    if (!online) { setCloseReviews('error'); return; }
+    setCloseReviews('loading');
+    void openPaymentReviews().then(page => setCloseReviews(ownOpenReviews(page.data, cashierId))).catch(() => setCloseReviews('error'));
   };
 
   const raiseAssist = async (d: { type: IssueType; note: string; urgent: boolean; attachCart: boolean }) => {
@@ -559,7 +582,10 @@ function SellScreen() {
                 {notices.map(notice => <li key={notice.id}>
                   {notice.kind === 'payment-confirmed' && notice.reference
                     ? <button className="min-h-9 text-left underline" onClick={() => router.push('/history/' + encodeURIComponent(notice.reference!))}>{notice.title} · View receipt</button>
-                    : notice.title}
+                    : notice.kind === 'payment-review-rejected' && notice.reference
+                      ? <button className="min-h-9 text-left underline" onClick={() => router.push('/history?review=' + encodeURIComponent(notice.reference!))}>{notice.title} · #{notice.reference} · Open sale</button>
+                      : <>{notice.title}{notice.reference && REVIEW_ALERT_KINDS.includes(notice.kind) ? ` · #${notice.reference}` : ''}</>}
+                  {notice.message && <p className="text-xs text-[var(--color-ink-dim)]">{notice.message}</p>}
                 </li>)}
                 {!notices.length && <li>No notifications yet</li>}
               </ul>
@@ -673,7 +699,13 @@ function SellScreen() {
           </button>
 
           {v2Options && <div className="mx-4 mt-2 grid grid-cols-2 gap-2 text-xs font-bold">
-            <button className="min-h-11 rounded-lg border border-[var(--color-line)]" onClick={() => router.push('/history?status=pending')}>Checkouts</button>
+            <button className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-line)]" onClick={() => router.push('/history?status=pending')}
+              title={openReviews.length ? `${openReviews.length} waiting for payment review${rejectedReviews ? `, ${rejectedReviews} rejected` : ''}` : undefined}>
+              Checkouts
+              {openReviews.length > 0 && <span className={`rounded-full px-1.5 text-[10px] font-black ${rejectedReviews ? 'bg-red-500 text-white' : 'bg-amber-500 text-black'}`}>
+                {openReviews.length}<span className="sr-only"> waiting for review{rejectedReviews ? `, ${rejectedReviews} rejected` : ''}</span>
+              </span>}
+            </button>
             <button className="min-h-11 rounded-lg border border-[var(--color-line)]" onClick={() => { if (customer) setRepayingCredit(true); else { setCustomerIntent('repay'); setShowCustomers(true); } }}>Repay credit</button>
           </div>}
           <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
@@ -834,7 +866,7 @@ function SellScreen() {
 
 
       {report && (
-        <ReportModal report={report.data} store={store} kind={report.kind}
+        <ReportModal report={report.data} store={store} kind={report.kind} openReviews={closeReviews}
           onClose={() => setReport(null)}
           onConfirmClose={async (counted) => {
             await closeShift(counted);

@@ -10,12 +10,14 @@ import { PinGate } from '@/components/shift-panels';
 import { TransferPanel } from '@/components/transfer-panel';
 import { refreshPosTransfer, confirmPosTransferReceived, cancelPosTransfer, verifySupervisor, type PosTransfer } from '@/lib/remote';
 import { CheckoutModal } from '@/components/checkout-modal';
+import { WaitingForReviewList } from '@/components/payment-review-list';
 import { useTill } from '@/contexts/till-context';
 import { cachedTransactions, listTransactions, type Transaction } from '@/lib/transactions';
 import {
   checkoutOptions,
   checkoutReviews,
   getCheckout,
+  openPaymentReviews,
   type Checkout,
   type CheckoutOptions,
 } from '@/lib/checkouts';
@@ -35,7 +37,7 @@ export default function HistoryPage() {
   );
 }
 function matchesStatus(row: Transaction, status: string) {
-  if (status === 'pending') return ['awaiting', 'review'].includes(row.status);
+  if (status === 'pending') return ['awaiting', 'review', 'payment_review'].includes(row.status);
   if (status === 'resolved') return ['completed', 'cancelled', 'voided', 'refunded'].includes(row.status);
   return !status || row.status === status;
 }
@@ -80,6 +82,42 @@ function History() {
     Array<{ id: string; reference: string; amountKobo: number; reason: string }>
   >([]);
   const [reviewError, setReviewError] = useState('');
+  const [openReviews, setOpenReviews] = useState<Checkout[]>([]);
+  const [opening, setOpening] = useState(false);
+  const reviewLink = params.get('review');
+  const handledLink = useRef('');
+  const openCheckout = useCallback(async (id: string) => {
+    setOpening(true);
+    try {
+      const [next, available] = await Promise.all([getCheckout(id), checkoutOptions()]);
+      setOptions(available);
+      setCheckout(next);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not open payment');
+    } finally {
+      setOpening(false);
+    }
+  }, []);
+  // Sales sent for payment review. A rejection notice links here with ?review=<sale reference>.
+  useEffect(() => {
+    if (!online) return;
+    let active = true;
+    void openPaymentReviews()
+      .then((page) => {
+        if (!active) return;
+        setOpenReviews(page.data);
+        if (reviewLink && handledLink.current !== reviewLink) {
+          handledLink.current = reviewLink;
+          const match = page.data.find((row) => row.clientSaleId === reviewLink || row.id === reviewLink);
+          if (match) void openCheckout(match.id);
+          else toast.info(`Sale ${reviewLink} is no longer waiting for review.`);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [online, revision, reviewLink, openCheckout]);
   useEffect(() => {
     if (!online || !location || !('serviceWorker' in navigator)) return;
     void navigator.serviceWorker.ready
@@ -180,18 +218,7 @@ function History() {
       clearTimeout(timer);
     };
   }, [load, revision]);
-  const manage = async (row: Transaction) => {
-    try {
-      const [next, available] = await Promise.all([
-        getCheckout(row.checkoutId!),
-        checkoutOptions(),
-      ]);
-      setOptions(available);
-      setCheckout(next);
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Could not open payment');
-    }
-  };
+  const manage = (row: Transaction) => openCheckout(row.checkoutId!);
   const commitReturn = async (lines: Record<string, number>, reason: string, full: boolean) => {
     if (!returnFor?.row.receipt || !approver) return;
     try {
@@ -254,6 +281,7 @@ function History() {
           ))}
         </section>
       )}
+      <WaitingForReviewList rows={openReviews} busy={opening} onOpen={(row) => void openCheckout(row.id)} />
       <form
         className="my-5 grid gap-3 sm:grid-cols-[1fr_170px_190px]"
         onSubmit={(event) => event.preventDefault()}
@@ -292,6 +320,7 @@ function History() {
             <option value="completed">Completed</option>
             <option value="awaiting">Awaiting payment</option>
             <option value="review">Needs review</option>
+            <option value="payment_review">Payment under review</option>
             <option value="cancelled">Cancelled</option>
             <option value="voided">Voided</option>
             <option value="refunded">Refunded</option>

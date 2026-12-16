@@ -1,15 +1,23 @@
 import type { PosSale } from './types';
-import { getJson, sendJson } from './remote';
+import { getJson, sendForm, sendJson } from './remote';
+import type { ReviewMethod, ReviewState } from './payment-review';
 
 export type CheckoutMode = 'full_payment' | 'partial_credit' | 'full_credit';
 export type CheckoutOptions = { methods: Array<{ id: 'moniepoint' | 'manual'; name: string; available: boolean; reason?: string | null }> };
 export type CheckoutAttempt = { id: string; clientAttemptId: string; reference: string; provider: 'moniepoint' | 'squad'; method: string;
-  providerReference?: string; providerPaidAt?: string;
+  providerReference?: string; providerPaidAt?: string; createdAt?: string;
   status: string; amountKobo: number; payableKobo: number | null; feeKobo: number | null; reviewReason: string | null;
   instructions: { bankName: string; accountName: string; accountNumber: string } | null };
+export type PaymentReviewSubmission = { id: string; method: ReviewMethod; amountKobo: number; reference?: string | null; note?: string | null;
+  hasPhoto: boolean; submittedAt: string; submittedByName?: string | null;
+  decision?: 'approved' | 'rejected' | 'cancelled' | null; decisionReason?: string | null; decidedAt?: string | null; decidedByName?: string | null };
+export type PaymentReview = { state: ReviewState; error?: string | null; submissions: PaymentReviewSubmission[] };
 export type Checkout = { id: string; clientSaleId: string; kind: 'sale' | 'repayment'; customerId: string; customerName: string;
-  status: 'awaiting' | 'completed' | 'cancelled' | 'review'; paymentMode: CheckoutMode; totalKobo: number; dueKobo: number; creditKobo: number;
-  transferGraceUntil?: string | null; dueDate?: string; receipt: PosSale | null; attempts: CheckoutAttempt[]; canConfirmReceived: boolean; reviewReason: string | null; createdAt: string };
+  status: 'awaiting' | 'completed' | 'cancelled' | 'review' | 'payment_review'; paymentMode: CheckoutMode; totalKobo: number; dueKobo: number; creditKobo: number;
+  transferGraceUntil?: string | null; dueDate?: string; receipt: PosSale | null; attempts: CheckoutAttempt[];
+  /** Cash only: other methods go to payment review. */
+  canConfirmReceived: boolean; canSubmitForReview?: boolean; paymentReview?: PaymentReview | null;
+  reviewReason: string | null; createdAt: string };
 export type CustomerCredit = { id: string; saleReference: string; amountKobo: number; dueDate: string; status: string };
 
 export async function checkoutOptions() {
@@ -39,6 +47,20 @@ export async function createCheckout(input: Record<string, unknown>) {
 export const getCheckout = (id: string, refresh = false) => getJson<Checkout>(`/pos/checkouts/${encodeURIComponent(id)}${refresh ? '?refresh=1' : ''}`, true);
 export const checkoutAttempt = (id: string, input: Record<string, unknown>) => sendJson<Checkout>(`/pos/checkouts/${encodeURIComponent(id)}/payment-attempts`, 'POST', input);
 export const confirmCheckout = (id: string, input: Record<string, unknown>) => sendJson<Checkout>(`/pos/checkouts/${encodeURIComponent(id)}/confirm-received`, 'POST', input);
+export type PaymentReviewInput = { clientSubmissionId: string; method: ReviewMethod; amountKobo: number; reference?: string; note?: string; photo?: Blob | null };
+/** Sends a transfer, card or other payment for review. Repeating a clientSubmissionId returns the checkout unchanged. */
+export function submitPaymentReview(id: string, input: PaymentReviewInput) {
+  const form = new FormData();
+  form.set('clientSubmissionId', input.clientSubmissionId);
+  form.set('method', input.method);
+  form.set('amountKobo', String(input.amountKobo));
+  if (input.reference?.trim()) form.set('reference', input.reference.trim());
+  if (input.note?.trim()) form.set('note', input.note.trim());
+  if (input.photo) form.set('photo', input.photo, `receipt.${input.photo.type === 'image/png' ? 'png' : input.photo.type === 'image/webp' ? 'webp' : 'jpg'}`);
+  return sendForm<Checkout>(`/pos/checkouts/${encodeURIComponent(id)}/payment-review`, form);
+}
+/** Checkouts waiting for review, being applied, or rejected. A cashier gets their own; a manager the whole hub. */
+export const openPaymentReviews = () => getJson<{ data: Checkout[] }>('/pos/checkouts?paymentReview=open', true);
 export const cancelCheckout = (id: string) => sendJson<Checkout>(`/pos/checkouts/${encodeURIComponent(id)}/cancel`, 'POST', {});
 export const listCheckouts = (before?: string) => getJson<{ data: Checkout[]; nextCursor: string | null }>(`/pos/checkouts${before ? '?before=' + encodeURIComponent(before) : ''}`, true);
 export const customerCredits = (id: string) => getJson<{ data: CustomerCredit[] }>(`/pos/customers/${encodeURIComponent(id)}/credits`, true);

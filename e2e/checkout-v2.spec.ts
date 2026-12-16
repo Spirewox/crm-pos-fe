@@ -81,11 +81,11 @@ test('creates a named customer without a phone and permits manual collection wit
   await expect(checkout.getByRole('button', { name: 'Moniepoint card' })).toBeDisabled();
   await expect(checkout.getByRole('button', { name: /Squad/ })).toHaveCount(0);
   await checkout.getByRole('button', { name: 'Confirm payment received', exact: true }).click();
-  await page.getByLabel('Receiving account', { exact: true }).fill('Cash drawer');
   await page.getByLabel('Actual method', { exact: true }).selectOption('Cash');
+  await page.getByLabel('Receiving account', { exact: true }).fill('Cash drawer');
   await page.getByLabel('Confirmation reason').fill('Counted received notes');
   await expect(page.getByRole('button', { name: 'Confirm received payment', exact: true })).toBeDisabled();
-  await page.getByRole('checkbox', { name: /I have checked receipt/ }).check();
+  await page.getByRole('checkbox', { name: /I have counted/ }).check();
   await page.getByRole('button', { name: 'Confirm received payment', exact: true }).click();
   await expect(checkout.getByText(/Recorded/)).toBeVisible();
   expect(state.confirmations).toHaveLength(1);
@@ -99,6 +99,7 @@ test('sends the partial-credit upfront amount and due date', async ({ page }) =>
   await page.getByLabel('Upfront amount', { exact: true }).fill('40');
   await page.getByLabel('Repayment due date', { exact: true }).fill('2099-01-01');
   await page.getByRole('button', { name: 'Confirm payment received', exact: true }).click();
+  await page.getByLabel('Actual method', { exact: true }).selectOption('Cash');
   await expect(page.getByLabel('Amount received', { exact: true })).toHaveValue('40');
   expect(state.getRow()).toMatchObject({ paymentMode: 'partial_credit', upfrontKobo: 4000, dueDate: '2099-01-01', creditKobo: 6000 });
 });

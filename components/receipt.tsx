@@ -11,14 +11,20 @@ export function Receipt({
   sale,
   store,
   onClose,
+  backLabel = 'Back to transactions',
+  floating = false,
 }: {
   sale: PosSale;
   store: Partial<StoreProfile>;
   onClose: () => void;
+  backLabel?: string;
+  /** Cover the screen (when opened over another dialog). Printing ignores this. */
+  floating?: boolean;
 }) {
   const payment = sale.receiptPayment;
+  const underReview = sale.status === 'payment_review';
   return createPortal(
-    <div className="receipt-overlay min-h-dvh bg-[var(--color-bg)]">
+    <div className={`receipt-overlay min-h-dvh bg-[var(--color-bg)]${floating ? ' fixed inset-0 z-[60] overflow-y-auto' : ''}`}>
       <style>{thermalStyles}</style>
       <section
         aria-label="Transaction receipt"
@@ -27,7 +33,7 @@ export function Receipt({
         <header className="receipt-controls sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-line)] bg-[var(--color-bg)] p-4">
           <button onClick={onClose} className="inline-flex min-h-11 items-center gap-2 font-bold">
             <ArrowLeft size={18} />
-            Back to transactions
+            {backLabel}
           </button>
           <button
             onClick={() => window.print()}
@@ -36,10 +42,16 @@ export function Receipt({
             <Printer size={16} />
             Print receipt
           </button>
-          <h1 className="w-full text-lg font-black">Transaction receipt</h1>
+          <h1 className="w-full text-lg font-black">{underReview ? 'Provisional receipt' : 'Transaction receipt'}</h1>
         </header>
         <div className="receipt-preview mx-auto my-6 w-fit bg-white px-4 py-5 text-black">
           <article className="receipt-paper" aria-label="Receipt details">
+            {underReview && (
+              <div role="note" className="receipt-review-banner">
+                <p>PAYMENT UNDER REVIEW</p>
+                <p>Provisional receipt. The payment is still being checked.</p>
+              </div>
+            )}
             <header className="text-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/salesos-receipt-logo.svg" alt="Sales OS" className="receipt-logo" />
@@ -49,7 +61,9 @@ export function Receipt({
                   ? 'CREDIT REPAYMENT'
                   : sale.status === 'completed'
                     ? 'SALE RECEIPT'
-                    : sale.status.toUpperCase()}
+                    : underReview
+                      ? 'PROVISIONAL RECEIPT'
+                      : sale.status.toUpperCase()}
               </p>
               <p>Receipt: {sale.id}</p>
               <p>Transaction: {receiptDate(sale.createdAt)} WAT</p>
@@ -120,6 +134,9 @@ export function Receipt({
               {payment?.confirmedAt && <p>Confirmed: {receiptDate(payment.confirmedAt)} WAT</p>}
               {sale.change > 0 && <Row label="Change" value={fmt(sale.change)} />}
             </section>
+            {underReview && (
+              <p className="receipt-section text-center font-bold">PAYMENT UNDER REVIEW</p>
+            )}
             {store.receiptFooter && (
               <p className="receipt-section text-center">{store.receiptFooter}</p>
             )}

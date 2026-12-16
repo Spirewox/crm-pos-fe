@@ -8,13 +8,19 @@ import { syncPush } from '@/lib/push';
 import { useTill } from './till-context';
 
 export type TillActivity = 'idle' | 'building-cart' | 'selecting-customer' | 'checking-out' | 'awaiting-payment';
-type Notice = { id: string; kind: string; title: string; reference?: string; createdAt: string };
+export type Notice = { id: string; kind: string; title: string; reference?: string; message?: string; createdAt: string };
+/** Payment review decisions the cashier must see and act on (crm-pos-be docs/payment-review.md). */
+export const REVIEW_ALERT_KINDS = ['payment-review-rejected', 'payment-review-cancelled'];
+const SOUNDED_KINDS = ['payment-confirmed', ...REVIEW_ALERT_KINDS];
+/** A missed rejection that is still this recent pops up when the till reconnects. */
+const RECOVER_ALERT_MS = 12 * 60 * 60 * 1000;
 const enabled = process.env.NEXT_PUBLIC_POS_LIVE_ENABLED === 'true';
 const api = process.env.NEXT_PUBLIC_POS_API_URL || 'http://localhost:3478';
 const soundPreference = 'pos.notification-sound';
 const LiveTillContext = createContext({
   enabled, connected: false, sound: false, toggleSound: async () => {},
   setActivity: (_activity: TillActivity) => {}, notices: [] as Notice[],
+  alerts: [] as Notice[], dismissAlert: (() => {}) as (id: string) => void,
 });
 
 let seenDb: Promise<IDBDatabase> | undefined;
@@ -63,6 +69,7 @@ export function LiveTillProvider({ children }: { children: React.ReactNode }) {
   const [connected, setConnected] = useState(false);
   const [sound, setSound] = useState(false);
   const [noticeState, setNoticeState] = useState<{ key: string; items: Notice[] }>();
+  const [alertState, setAlertState] = useState<{ key: string; items: Notice[] }>();
   const audio = useRef<AudioContext | null>(null);
   const soundRef = useRef(false);
   const activity = useRef<TillActivity>('idle');
@@ -96,6 +103,10 @@ export function LiveTillProvider({ children }: { children: React.ReactNode }) {
     let baseline: Notice[] | undefined;
     let live: Notice[] = [];
     const visualSeen = new Set<string>();
+    const raiseAlert = (item: Notice) => setAlertState(current => {
+      const items = current?.key === viewerKey ? current.items : [];
+      return items.some(existing => existing.id === item.id) ? current : { key: viewerKey, items: [...items, item] };
+    });
     const keyFor = (item: Notice) => `${item.kind === 'personal' ? `user:${userId}` : `till:${deviceId}`}:${item.id}`;
     const heartbeat = () => {
       if (authenticated && socket?.readyState === WebSocket.OPEN) {
@@ -110,7 +121,9 @@ export function LiveTillProvider({ children }: { children: React.ReactNode }) {
       for (const item of items) {
         const key = keyFor(item);
         visualSeen.add(key);
-        void claimNotice(`visual:${key}`).catch(() => undefined);
+        const recent = REVIEW_ALERT_KINDS.includes(item.kind) && Date.now() - Date.parse(item.createdAt) < RECOVER_ALERT_MS;
+        // A rejection that arrived while this till was offline and was never shown here still needs action.
+        void claimNotice(`visual:${key}`).then(claimed => { if (claimed && recent && !disposed) raiseAlert(item); }).catch(() => undefined);
         void claimNotice(`tone:${key}`).catch(() => undefined);
       }
       const recoveredIds = new Set(items.map(item => item.id));
@@ -123,7 +136,7 @@ export function LiveTillProvider({ children }: { children: React.ReactNode }) {
       const key = keyFor(item);
       if (visualSeen.has(key)) return;
       visualSeen.add(key);
-      if (item.kind === 'payment-confirmed' && soundRef.current && audio.current?.state === 'running') {
+      if (SOUNDED_KINDS.includes(item.kind) && soundRef.current && audio.current?.state === 'running') {
         const currentAudio = audio.current;
         void claimNotice(`tone:${key}`).then(claimed => {
           if (claimed && !disposed && soundRef.current) tone(currentAudio);
@@ -132,6 +145,7 @@ export function LiveTillProvider({ children }: { children: React.ReactNode }) {
       // The in-memory claim above still prevents duplicate notices in this tab
       // when the browser disallows persistent storage.
       if (!(await claimNotice(`visual:${key}`).catch(() => true)) || disposed) return;
+      if (REVIEW_ALERT_KINDS.includes(item.kind)) { raiseAlert(item); return; }
       const reference = item.kind === 'payment-confirmed' ? item.reference : undefined;
       toast(item.title, {
         id: reference ? `payment:${reference}` : item.id,
@@ -203,7 +217,9 @@ export function LiveTillProvider({ children }: { children: React.ReactNode }) {
     } catch { toast.info('Notification sound is unavailable on this device'); }
   };
   const notices = noticeState?.key === viewerKey ? noticeState.items : [];
-  return <LiveTillContext.Provider value={{ enabled, connected, sound, toggleSound, setActivity, notices }}>{children}</LiveTillContext.Provider>;
+  const alerts = alertState?.key === viewerKey ? alertState.items : [];
+  const dismissAlert = useCallback((id: string) => setAlertState(current => current && { ...current, items: current.items.filter(item => item.id !== id) }), []);
+  return <LiveTillContext.Provider value={{ enabled, connected, sound, toggleSound, setActivity, notices, alerts, dismissAlert }}>{children}</LiveTillContext.Provider>;
 }
 
 export const useLiveTill = () => useContext(LiveTillContext);
