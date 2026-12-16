@@ -86,6 +86,8 @@ export interface PosCustomer {
 export interface Cashier {
   id: string;
   name: string;
+  /** What they type to sign in on the till; older cached rows may not have it. */
+  username?: string | null;
   pin: string;
   role: CashierRole;
   isActive: boolean;

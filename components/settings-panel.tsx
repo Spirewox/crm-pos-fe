@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { StoreProfile, Cashier } from '@/lib/types';
+import type { StaffLogin } from '@/contexts/till-context';
 import { PERMISSIONS, POS_ROLES, MATRIX, roleLabel, PosRole } from '@/lib/permissions';
 import { ThemeToggle } from '@/components/theme-provider';
 
@@ -43,8 +44,8 @@ export function SettingsPanel({
   onClose: () => void;
   staffOnly?: boolean;
   canManageStaff?: boolean;
-  onCreateCashier?: (input: { full_name: string; phone: string; email?: string; pin?: string }) => Promise<string>;
-  onResetPin?: (staffId: string) => Promise<string>;
+  onCreateCashier?: (input: { full_name: string; phone: string; email?: string; pin?: string; username?: string }) => Promise<StaffLogin>;
+  onResetPin?: (staffId: string) => Promise<StaffLogin>;
 }) {
   const [tab, setTab] = useState<Tab>(staffOnly ? 'staff' : 'store');
   const [draft, setDraft] = useState<StoreProfile>(store);
@@ -52,7 +53,8 @@ export function SettingsPanel({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [pin, setPin] = useState('');
-  const [revealedPin, setRevealedPin] = useState<string | null>(null);
+  const [username, setUsername] = useState('');
+  const [revealed, setRevealed] = useState<StaffLogin | null>(null);
   const [busy, setBusy] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(store);
   const set = <K extends keyof StoreProfile>(k: K, v: StoreProfile[K]) => setDraft((d) => ({ ...d, [k]: v }));
@@ -174,7 +176,7 @@ export function SettingsPanel({
           )}
 
           {tab === 'staff' && (
-            <Card title="Staff on this till" hint={canManageStaff ? 'Cashiers sign in with a 4-digit PIN. The PIN is shown once after you add or reset it.' : undefined}>
+            <Card title="Staff on this till" hint={canManageStaff ? 'Cashiers sign in with their username and a 4-digit PIN. The PIN is shown once after you add or reset it.' : undefined}>
               {canManageStaff && (
                 <form
                   className="space-y-2 pb-3 border-b border-[var(--color-line)]"
@@ -183,20 +185,22 @@ export function SettingsPanel({
                     if (!onCreateCashier) return;
                     setBusy(true);
                     try {
-                      const nextPin = await onCreateCashier({
+                      const login = await onCreateCashier({
                         full_name: name.trim(),
                         phone: phone.trim(),
                         email: email.trim() || undefined,
                         pin: pin.trim() || undefined,
+                        username: username.trim() || undefined,
                       });
-                      setRevealedPin(nextPin);
-                      toast.success('Cashier added. Copy the PIN now.');
+                      setRevealed(login);
+                      toast.success('Cashier added. Copy their username and PIN now.');
                       setName('');
                       setPhone('');
                       setEmail('');
                       setPin('');
+                      setUsername('');
                     } catch (err) {
-                      setRevealedPin(null);
+                      setRevealed(null);
                       const message = err instanceof Error ? err.message : 'Could not add cashier';
                       toast.error(message);
                     } finally {
@@ -205,6 +209,7 @@ export function SettingsPanel({
                   }}
                 >
                   <Text label="Full name" value={name} onChange={setName} />
+                  <Text label="Username (optional)" value={username} placeholder="Leave blank to use their name" onChange={(v) => setUsername(v.toLowerCase().replace(/[^a-z0-9._]/g, '').slice(0, 30))} />
                   <Text label="Phone" value={phone} onChange={setPhone} />
                   <Text label="Email (optional)" value={email} onChange={setEmail} />
                   <Text label="PIN (optional 4 digits)" value={pin} onChange={(v) => setPin(v.replace(/\D/g, '').slice(0, 4))} />
@@ -217,10 +222,25 @@ export function SettingsPanel({
                   </button>
                 </form>
               )}
-              {revealedPin && (
-                <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-3">
-                  <p className="text-[11px] font-bold text-emerald-300">Give this PIN to the cashier now. It will not be shown again.</p>
-                  <p className="text-2xl font-black tracking-[0.3em] mt-1">{revealedPin}</p>
+              {revealed && (
+                <div role="status" className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-3 space-y-1">
+                  <p className="text-[11px] font-bold text-emerald-300">Give these to {revealed.name} now and ask them to write them down. The PIN will not be shown again.</p>
+                  {revealed.username && <p className="text-sm">Username: <span className="font-black select-all">{revealed.username}</span></p>}
+                  <p className="text-2xl font-black tracking-[0.3em] select-all">{revealed.pin}</p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(loginText(revealed));
+                        toast.success('Copied');
+                      } catch {
+                        toast.error('Could not copy. Write the details down instead.');
+                      }
+                    }}
+                    className="h-8 px-3 rounded-md border border-[var(--color-line)] text-[11px] font-bold"
+                  >
+                    Copy username and PIN
+                  </button>
                 </div>
               )}
               <div className="divide-y divide-[var(--color-line)]">
@@ -228,7 +248,7 @@ export function SettingsPanel({
                   <div key={c.id} className="flex items-center justify-between py-2 gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-bold truncate">{c.name}</p>
-                      <p className="text-[11px] text-[var(--color-ink-dim)]">{roleLabel(c.role)}</p>
+                      <p className="text-[11px] text-[var(--color-ink-dim)] truncate">{c.username ? `${c.username} · ` : ''}{roleLabel(c.role)}</p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className={`text-[10px] font-black ${c.isActive ? 'text-emerald-400' : 'text-[var(--color-ink-dim)]'}`}>
@@ -241,7 +261,7 @@ export function SettingsPanel({
                           onClick={async () => {
                             setBusy(true);
                             try {
-                              setRevealedPin(await onResetPin(c.id));
+                              setRevealed(await onResetPin(c.id));
                               toast.success('New PIN generated. Copy it now.');
                             } catch (err) {
                               toast.error(err instanceof Error ? err.message : 'Could not reset PIN');
@@ -277,9 +297,13 @@ function Card({ title, hint, children }: { title: string; hint?: string; childre
   );
 }
 const inputCls = 'w-full h-10 px-3 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-line)] text-sm outline-none focus:border-[var(--color-brand)]';
-function Text({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+function Text({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
   return <label className="block"><span className="text-[11px] font-bold text-[var(--color-ink-dim)]">{label}</span>
-    <input value={value} onChange={(e) => onChange(e.target.value)} className={`${inputCls} mt-1`} /></label>;
+    <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className={`${inputCls} mt-1`} /></label>;
+}
+/** The lines a manager copies to hand a cashier their till sign-in. */
+function loginText(login: StaffLogin) {
+  return [`Till sign-in for ${login.name}`, login.username ? `Username: ${login.username}` : null, `PIN: ${login.pin}`].filter(Boolean).join('\n');
 }
 function Num({ label, value, step = 1, onChange }: { label: string; value: number; step?: number; onChange: (v: number) => void }) {
   return <label className="block"><span className="text-[11px] font-bold text-[var(--color-ink-dim)]">{label}</span>

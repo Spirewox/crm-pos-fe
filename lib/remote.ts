@@ -95,6 +95,7 @@ export async function fetchStaff(hubId?: string, deviceId?: string): Promise<Cas
   return (res.data ?? []).map((s) => ({
     id: s.id,
     name: s.name,
+    username: s.username ?? null,
     pin: '',
     role: s.role,
     isActive: s.isActive,
@@ -183,6 +184,7 @@ function toCashier(staff: RemoteStaff, pin = ''): Cashier {
   return {
     id: staff.id,
     name: staff.name,
+    username: staff.username ?? null,
     pin,
     role: staff.role,
     isActive: staff.isActive,
@@ -194,9 +196,10 @@ export async function createCashier(input: {
   phone: string;
   email?: string;
   pin?: string;
-}): Promise<{ staff: Cashier; pin: string }> {
-  const body = await sendJson<{ staff: RemoteStaff; pin: string }>('/pos/staff', 'POST', input);
-  return { staff: toCashier(body.staff, body.pin), pin: body.pin };
+  username?: string;
+}): Promise<{ staff: Cashier; pin: string; username: string | null }> {
+  const body = await sendJson<{ staff: RemoteStaff; pin: string; username?: string | null }>('/pos/staff', 'POST', input);
+  return { staff: toCashier(body.staff, body.pin), pin: body.pin, username: body.username ?? body.staff.username ?? null };
 }
 
 export async function resetCashierPin(staffId: string): Promise<{ staff: Cashier; pin: string }> {

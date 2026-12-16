@@ -22,6 +22,9 @@ import { fmt } from '@/lib/money';
 
 const CASHIER_KEY = 'pos.cashierId';
 
+/** What a manager hands a cashier after adding them or resetting their PIN. */
+export type StaffLogin = { name: string; username: string | null; pin: string };
+
 type TillContextValue = {
   booting: boolean;
   store: StoreProfile | null;
@@ -58,8 +61,8 @@ type TillContextValue = {
     payload: { productId?: string; newValue?: number; amount?: number },
   ) => Promise<void>;
   saveDayCount: (day: string, counts: Record<string, number>) => Promise<void>;
-  createTillCashier: (input: { full_name: string; phone: string; email?: string; pin?: string }) => Promise<string>;
-  resetTillCashierPin: (staffId: string) => Promise<string>;
+  createTillCashier: (input: { full_name: string; phone: string; email?: string; pin?: string; username?: string }) => Promise<StaffLogin>;
+  resetTillCashierPin: (staffId: string) => Promise<StaffLogin>;
   manualSync: () => Promise<void>;
   copyPayloadForCrm: () => Promise<void>;
   deviceAccess: 'unknown' | 'enroll' | 'passkey' | 'legacy';
@@ -370,17 +373,18 @@ export function TillProvider({ children }: { children: React.ReactNode }) {
     phone: string;
     email?: string;
     pin?: string;
+    username?: string;
   }) => {
     const res = await createCashier(input);
     const next = [...cashiers.filter((c) => c.id !== res.staff.id), res.staff];
     await replaceCashiers(next);
     setCashiers(next);
-    return res.pin;
+    return { name: res.staff.name, username: res.username, pin: res.pin };
   }, [cashiers]);
 
   const resetTillCashierPin = useCallback(async (staffId: string) => {
     const res = await resetCashierPin(staffId);
-    return res.pin;
+    return { name: res.staff.name, username: res.staff.username ?? null, pin: res.pin };
   }, []);
 
   const manualSync = useCallback(async () => {
