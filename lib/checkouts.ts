@@ -25,8 +25,22 @@ export async function checkoutOptions() {
   if (!Array.isArray(options.methods)) throw new Error('Checkout settings are unavailable. Retry to reload them.');
   return options;
 }
+const pendingKey = (deviceId: unknown) => `pos.pendingCheckout.${deviceId}`;
+/** The saved request of a checkout whose result never reached this till, or null. */
+export function pendingCheckout(deviceId: string): Record<string, unknown> | null {
+  try { return JSON.parse(sessionStorage.getItem(pendingKey(deviceId)) || 'null'); } catch { return null; }
+}
+/**
+ * Resends that saved request. The server matches its clientSaleId, so this returns the
+ * checkout it already made (and the stock it already holds) instead of making a second one.
+ * Needs no price check: the held stock is what makes the price check fail.
+ */
+export async function recoverPendingCheckout(deviceId: string) {
+  const saved = pendingCheckout(deviceId);
+  return saved ? createCheckout(saved) : null;
+}
 export async function createCheckout(input: Record<string, unknown>) {
-  const key = `pos.pendingCheckout.${input.deviceId}`;
+  const key = pendingKey(input.deviceId);
   let saved: Record<string, unknown> | null = null;
   try { saved = JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { /* Ignore malformed local drafts. */ }
   if (saved && JSON.stringify({ customer: saved.customerId, lines: saved.lines, mode: saved.paymentMode, upfront: saved.upfrontKobo, dueDate: saved.dueDate }) !==
