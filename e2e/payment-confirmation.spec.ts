@@ -21,7 +21,7 @@ async function prepare(page: Page, overrides: Record<string, unknown> = {}, fail
   const transactionRow = (sale: Record<string, unknown>) => ({ reference: sale.id, kind: 'sale', status: 'completed', createdAt: sale.createdAt,
     locationId: 'hub-test', locationName: 'Lagos Store', tillName: 'Till 1', customerName: sale.customerName, cashierName: sale.cashierName,
     cashierId: 'cashier-test', deviceId: 'device-test', totalKobo: sale.total, receipt: sale, checkoutId: null, legacyTransferId: null,
-    actions: { viewReceipt: true, printReceipt: true, refund: false, void: false } });
+    actions: { viewReceipt: true, printReceipt: true } });
   await page.route('**/pos/**', async route => {
     const url = new URL(route.request().url());
     let body: unknown = { data: [] }, status = 200;

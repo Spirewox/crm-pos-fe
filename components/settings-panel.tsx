@@ -10,7 +10,7 @@
 
 import { useState } from 'react';
 import {
-  X, Settings as Cog, Receipt, Percent, RotateCcw, ShieldCheck, Store,
+  X, Settings as Cog, Receipt, Percent, ShieldCheck, Store,
   Wifi, Hash, Save, Check, Minus,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,13 +19,12 @@ import type { StaffLogin } from '@/contexts/till-context';
 import { PERMISSIONS, POS_ROLES, MATRIX, roleLabel, PosRole } from '@/lib/permissions';
 import { ThemeToggle } from '@/components/theme-provider';
 
-type Tab = 'store' | 'tax' | 'discounts' | 'returns' | 'offline' | 'permissions' | 'staff';
+type Tab = 'store' | 'tax' | 'discounts' | 'offline' | 'permissions' | 'staff';
 
 const TABS: { key: Tab; label: string; icon: typeof Cog }[] = [
   { key: 'store', label: 'Store & receipt', icon: Store },
   { key: 'tax', label: 'Tax', icon: Receipt },
   { key: 'discounts', label: 'Discounts', icon: Percent },
-  { key: 'returns', label: 'Returns', icon: RotateCcw },
   { key: 'offline', label: 'Offline & device', icon: Wifi },
   { key: 'permissions', label: 'Permissions', icon: ShieldCheck },
   { key: 'staff', label: 'Staff', icon: Hash },
@@ -122,15 +121,6 @@ export function SettingsPanel({
               {draft.discountApprovalThresholdPct > draft.maxDiscountPct && (
                 <p className="text-[11px] text-[var(--color-danger)]">Threshold is above the maximum - approval would never trigger.</p>
               )}
-            </Card>
-          )}
-
-          {tab === 'returns' && (
-            <Card title="Returns & refunds" hint="Every return needs approval from a role holding Approve Refund, and captures a reason.">
-              <Read label="Approval required" value="Always" />
-              <Read label="Reason required" value="Always" />
-              <Read label="Partial returns" value="Allowed - quantity per line" />
-              <Read label="Stock restored" value="Pro-rata on return" />
             </Card>
           )}
 

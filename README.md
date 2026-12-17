@@ -21,11 +21,11 @@ Open <http://localhost:3477>. Demo PINs ??? Cashiers `1234` / `2345` ?? Manager 
 | **Offline** ??? cached catalogue & pricing, offline sales, local storage, sync queue with idempotent retry, live sync status | ??? Complete |
 | **Sell** ??? product grid/search, cart, line & cart discounts (% or ???), tax (inclusive/exclusive), split payments, change, receipt | ??? |
 | **Shifts** ??? open/close, opening float, cash count, variance, X/Z reports, cash drops | ??? |
-| **Returns** ??? partial returns by quantity with reason capture; pro-rata refund, tax and stock restore; cumulative audit trail | ??? |
+| **Returns** ??? done in the CRM, not on the till; past refunds and voids still show in history and totals | ??? |
 | **Supervisor** ??? cashier performance with risk flags, transaction journal, closing stock count with shrinkage, end-of-day reconciliation | ??? |
 | **Assist** ??? in-store help queue; supervisor resolves with a real action (price override, stock correction, cash drop, sync retry) | ??? |
-| **RBAC** ??? 5 roles + 16-permission matrix with full/limited/none | ??? |
-| **Settings** ??? store, tax, discount rules, returns, offline/device, staff, live permission matrix | ??? |
+| **RBAC** ??? 5 roles + 14-permission matrix with full/limited/none | ??? |
+| **Settings** ??? store, tax, discount rules, offline/device, staff, live permission matrix | ??? |
 
 Not yet built: barcode scanning, product images/variants, digital receipts (SMS/email/WhatsApp), multi-store hierarchy, payment lifecycle states.
 

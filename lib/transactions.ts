@@ -18,7 +18,7 @@ export type Transaction = {
   receipt: PosSale | null;
   checkoutId: string | null;
   legacyTransferId: string | null;
-  actions: { viewReceipt: boolean; printReceipt: boolean; refund: boolean; void: boolean };
+  actions: { viewReceipt: boolean; printReceipt: boolean };
 };
 type CachedHistory = { id: string; rows: Transaction[] };
 const key = (location: string) => `transaction-history:${location}`;
@@ -59,7 +59,7 @@ export async function cachedTransactions(location: string) {
         receipt: { ...sale, origin },
         checkoutId: null,
         legacyTransferId: null,
-        actions: { viewReceipt: true, printReceipt: true, refund: false, void: false },
+        actions: { viewReceipt: true, printReceipt: true },
       });
     }
   for (const row of saved?.rows || [])
@@ -105,7 +105,7 @@ export async function cacheReceipt(sale: PosSale) {
       receipt: sale,
       checkoutId: null,
       legacyTransferId: null,
-      actions: { viewReceipt: true, printReceipt: true, refund: false, void: false },
+      actions: { viewReceipt: true, printReceipt: true },
     },
   ]);
 }

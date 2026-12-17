@@ -5,10 +5,8 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { ArrowLeft, Printer, ReceiptText } from 'lucide-react';
 import { RequireCashier } from '@/components/route-guards';
-import { ReturnModal } from '@/components/sales-history';
-import { PinGate } from '@/components/shift-panels';
 import { TransferPanel } from '@/components/transfer-panel';
-import { refreshPosTransfer, confirmPosTransferReceived, cancelPosTransfer, verifySupervisor, type PosTransfer } from '@/lib/remote';
+import { refreshPosTransfer, confirmPosTransferReceived, cancelPosTransfer, type PosTransfer } from '@/lib/remote';
 import { CheckoutModal } from '@/components/checkout-modal';
 import { WaitingForReviewList } from '@/components/payment-review-list';
 import { useTill } from '@/contexts/till-context';
@@ -21,8 +19,6 @@ import {
   type Checkout,
   type CheckoutOptions,
 } from '@/lib/checkouts';
-import { reverseSale } from '@/lib/db';
-import { flushOutbox } from '@/lib/sync';
 import { fmt } from '@/lib/money';
 import { receiptDate } from '@/lib/receipt';
 import { HistorySkeleton } from '@/components/skeletons';
@@ -43,7 +39,7 @@ function matchesStatus(row: Transaction, status: string) {
 }
 function History() {
   const params = useSearchParams();
-  const { store, online, cashier, refreshSyncState } = useTill();
+  const { store, online, cashier } = useTill();
   const location = store?.hubId || store?.storeId;
   const [rows, setRows] = useState<Transaction[]>([]),
     [cursor, setCursor] = useState<string | null>(null);
@@ -73,11 +69,6 @@ function History() {
 
   const [checkout, setCheckout] = useState<Checkout | null>(null),
     [options, setOptions] = useState<CheckoutOptions | null>(null);
-  const [returnFor, setReturnFor] = useState<{
-    row: Transaction;
-    mode: 'refunded' | 'voided';
-  } | null>(null);
-  const [approver, setApprover] = useState<string | null>(null);
   const [reviews, setReviews] = useState<
     Array<{ id: string; reference: string; amountKobo: number; reason: string }>
   >([]);
@@ -219,26 +210,6 @@ function History() {
     };
   }, [load, revision]);
   const manage = (row: Transaction) => openCheckout(row.checkoutId!);
-  const commitReturn = async (lines: Record<string, number>, reason: string, full: boolean) => {
-    if (!returnFor?.row.receipt || !approver) return;
-    try {
-      await reverseSale(returnFor.row.receipt, {
-        mode: returnFor.mode,
-        by: approver,
-        reason,
-        lines: full ? undefined : lines,
-      });
-      await flushOutbox();
-      await refreshSyncState();
-      setReturnFor(null);
-      setApprover(null);
-      setRevision((value) => value + 1);
-      toast.success('Return recorded');
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Could not record return');
-      throw cause;
-    }
-  };
   if (initialLoad && location) return <HistorySkeleton />;
 
   return (
@@ -398,28 +369,6 @@ function History() {
                   Manage payment
                 </button>
               )}
-              {row.actions.refund && cashier && (
-                <button
-                  className="min-h-11 px-3 underline"
-                  onClick={() => {
-                    setReturnFor({ row, mode: 'refunded' });
-                    setApprover(null);
-                  }}
-                >
-                  Refund
-                </button>
-              )}
-              {row.actions.void && cashier && (
-                <button
-                  className="min-h-11 px-3 underline"
-                  onClick={() => {
-                    setReturnFor({ row, mode: 'voided' });
-                    setApprover(null);
-                  }}
-                >
-                  Void
-                </button>
-              )}
             </div>
             {!row.receipt && (
               <p className="mt-2 text-sm text-[var(--color-ink-dim)]">
@@ -462,32 +411,6 @@ function History() {
             setCheckout(null);
             setRevision((value) => value + 1);
           }}
-        />
-      )}
-      {returnFor && !approver && (
-        <PinGate
-          title={returnFor.mode === 'voided' ? 'Void sale' : 'Refund sale'}
-          note="A supervisor must approve this return."
-          onCancel={() => setReturnFor(null)}
-          onVerify={async (username, pin) => {
-            // Staff synced from the server carry no PIN, so the supervisor is checked on the server.
-            try {
-              const approval = await verifySupervisor({ username, pin });
-              if (!approval.permissions.includes('refund.approve')) {
-                toast.error(`${approval.approver.name} cannot approve refunds`);
-              } else setApprover(approval.approver.name);
-            } catch (error) {
-              toast.error(error instanceof Error ? error.message : 'Could not check that supervisor');
-            }
-          }}
-        />
-      )}
-      {returnFor?.row.receipt && approver && (
-        <ReturnModal
-          sale={returnFor.row.receipt}
-          mode={returnFor.mode}
-          onClose={() => setReturnFor(null)}
-          onConfirm={commitReturn}
         />
       )}
     </main>

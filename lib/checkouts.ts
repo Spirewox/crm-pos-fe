@@ -88,4 +88,5 @@ export const checkoutReviews = () => getJson<{ data: Array<{ id: string; provide
 export type TransferReminder = { id: string; reference: string; customerName: string; totalKobo: number };
 export const claimTransferReminder = () => sendJson<{ data: TransferReminder | null }>('/pos/checkouts/transfer-reminders/claim', 'POST', {});
 export const snoozeTransferReminder = (id: string) => sendJson('/pos/checkouts/' + encodeURIComponent(id) + '/transfer-reminder/snooze', 'POST', {});
-export const resolveTransferCredit = (id: string, input: Record<string, unknown>) => sendJson('/pos/checkouts/' + encodeURIComponent(id) + '/transfer-credit/resolve', 'POST', input);
+/** Confirm the transfer arrived. Voiding the sale is done in the CRM. */
+export const resolveTransferCredit = (id: string, input: { action: 'confirm'; confirmed: true; account: string; externalReference: string; shiftId?: string }) => sendJson('/pos/checkouts/' + encodeURIComponent(id) + '/transfer-credit/resolve', 'POST', input);

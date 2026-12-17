@@ -170,12 +170,6 @@ export interface PosSale {
   returnedQty?: Record<string, number>;
 }
 
-export const RETURN_REASONS = [
-  'Damaged / spoiled', 'Wrong item', 'Customer changed mind',
-  'Quality complaint', 'Overcharged', 'Duplicate sale', 'Other',
-] as const;
-export type ReturnReason = typeof RETURN_REASONS[number];
-
 /* ????????????????????????????????? Supervisor assist ?????????????????????????????????
  * A cashier hits a problem mid-sale and needs a supervisor to unblock them.
  * The request never blocks the till ??? they can hold the cart and keep serving.
@@ -257,6 +251,10 @@ export interface HeldSale {
   createdAt: string;
 }
 
+/**
+ * 'refund' and 'void' are only read from devices that queued them before
+ * reversals moved to the CRM. Sync drops them; the till never creates them.
+ */
 export type OutboxType = 'sale' | 'refund' | 'void' | 'shift' | 'customer' | 'assist' | 'stock_count';
 
 export interface OutboxItem {

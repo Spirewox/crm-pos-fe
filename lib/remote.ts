@@ -366,15 +366,6 @@ export const posBackend = {
       await sendJson('/pos/sales', 'POST', { ...payload, clientSaleId: item.refId, hubId: saleHubId(payload) });
       return;
     }
-    if (item.type === 'refund' || item.type === 'void') {
-      const originalId = String(payload.reversalOf || '');
-      if (!originalId) throw new Error('missing original sale id');
-      const path = item.type === 'void'
-        ? `/pos/sales/${encodeURIComponent(originalId)}/void`
-        : `/pos/sales/${encodeURIComponent(originalId)}/refund`;
-      await sendJson(path, 'POST', { ...payload, reversalId: item.refId, hubId: saleHubId(payload) });
-      return;
-    }
     if (item.type === 'shift') {
       await sendJson('/pos/shifts', 'POST', payload);
       return;

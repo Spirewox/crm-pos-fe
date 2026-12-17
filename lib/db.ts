@@ -7,7 +7,6 @@
  */
 
 import { PosProduct, PosCustomer, PosSale, OutboxItem, StoreProfile, Cashier, Shift, SyncState, HeldSale, StockCount, AssistRequest } from './types';
-import { sendJson } from './remote';
 
 const DB_NAME = 'fudfarmer-pos';
 const DB_VERSION = 4;
@@ -236,130 +235,6 @@ export async function recordSale(sale: PosSale): Promise<void> {
   });
 }
 
-/**
- * Reverse a sale ??? fully or partially (??11, ??12).
- *
- * `lines` names the quantity being returned per product; omit it for a full
- * reversal. The original is never deleted: it is stamped with the cumulative
- * returned quantities so repeat partial returns can't exceed what was sold,
- * and is only marked refunded/voided once everything has come back.
- */
-export async function reverseSale(
-  original: PosSale,
-  opts: {
-    mode: 'refunded' | 'voided';
-    by: string;
-    reason: string;
-    /** productId ??? qty being returned now. Omit for a full reversal. */
-    lines?: Record<string, number>;
-  },
-): Promise<PosSale> {
-  const db = await openDb();
-  const at = new Date().toISOString();
-  const alreadyReturned = original.returnedQty || {};
-
-  // Work out what is actually coming back, clamped to what remains returnable.
-  const returning: Record<string, number> = {};
-  original.lines.forEach((l) => {
-    const remaining = l.qty - (alreadyReturned[l.productId] || 0);
-    const want = opts.lines ? (opts.lines[l.productId] || 0) : remaining;
-    returning[l.productId] = Math.max(0, Math.min(want, remaining));
-  });
-
-  const revLines = original.lines
-    .filter((l) => returning[l.productId] > 0)
-    .map((l) => {
-      const q = returning[l.productId];
-      const unitNet = l.qty > 0 ? l.lineTotal / l.qty : 0;   // discount shared pro-rata
-      return { ...l, qty: -q, lineTotal: -Math.round(unitNet * q), discount: -Math.round((l.discount / (l.qty || 1)) * q) };
-    });
-
-  const refundNet = -revLines.reduce((a, l) => a + l.lineTotal, 0);       // positive magnitude
-  const soldNet = original.lines.reduce((a, l) => a + l.lineTotal, 0);
-  // Proportion of the original sale coming back ??? scale the real charged figures
-  // by it so tax (inclusive or exclusive) and cart discounts fall out correctly.
-  const share = soldNet > 0 ? refundNet / soldNet : 0;
-  const taxShare = Math.round((original.tax || 0) * share);
-  const refundTotal = Math.round(original.total * share);
-
-  // Cumulative returns after this one, and whether anything is still outstanding.
-  const nextReturned: Record<string, number> = { ...alreadyReturned };
-  Object.entries(returning).forEach(([id, q]) => { if (q > 0) nextReturned[id] = (nextReturned[id] || 0) + q; });
-  const fullyReturned = original.lines.every((l) => (nextReturned[l.productId] || 0) >= l.qty);
-
-  const reversal: PosSale = {
-    ...original,
-    id: `${original.id}-rev-${Date.now().toString(36)}`,
-    reversalOf: original.id,
-    status: opts.mode,
-    partial: !fullyReturned,
-    createdAt: at,
-    syncState: 'pending',
-    lines: revLines,
-    subtotal: -refundNet,
-    discount: -revLines.reduce((a, l) => a + Math.abs(l.discount), 0),
-    orderDiscount: undefined,
-    tax: taxShare ? -taxShare : undefined,
-    total: -refundTotal,
-    payments: original.payments.length
-      ? [{ ...original.payments[0], amount: -refundTotal }]
-      : [{ method: 'Cash' as const, amount: -refundTotal }],
-    change: 0,
-    returnedQty: undefined,
-    refundedAt: at, refundedBy: opts.by, refundReason: opts.reason,
-  };
-
-  // Credit reversals must reconcile the authoritative ledger before local stock changes.
-  if (original.creditId) {
-    const result = await sendJson<{ creditBalanceKobo: number; refundPaidKobo: number }>(`/pos/sales/${encodeURIComponent(original.id)}/${opts.mode === 'voided' ? 'void' : 'refund'}`, 'POST', {
-      ...reversal, reversalId: reversal.id, hubId: original.hubId || original.storeId,
-    });
-    const debtReduction = refundTotal - result.refundPaidKobo;
-    reversal.payments = [];
-    if (result.refundPaidKobo > 0) reversal.payments.push({ method: original.payments.find(p => p.method !== 'Credit')?.method || 'Transfer', amount: -result.refundPaidKobo });
-    if (debtReduction > 0) reversal.payments.push({ method: 'Credit', amount: -debtReduction });
-    reversal.creditBalanceKobo = result.creditBalanceKobo;
-    reversal.syncState = 'synced';
-  }
-
-  return new Promise((resolve, reject) => {
-    const t = db.transaction([STORES.sales, STORES.outbox, STORES.catalog], 'readwrite');
-    const salesStore = t.objectStore(STORES.sales);
-    // Stamp the original: only flip its status once everything has been returned.
-    salesStore.put({
-      ...original,
-        ...(original.creditId ? { creditBalanceKobo: reversal.creditBalanceKobo } : {}),
-      status: fullyReturned ? opts.mode : original.status,
-      returnedQty: nextReturned,
-      refundedAt: at, refundedBy: opts.by, refundReason: opts.reason,
-    });
-    salesStore.put(reversal);
-    if (reversal.syncState !== 'synced') t.objectStore(STORES.outbox).put({
-      id: `ob-${reversal.id}`,
-      type: opts.mode === 'voided' ? 'void' : 'refund',
-      refId: reversal.id,
-      payload: reversal,
-      attempts: 0,
-      createdAt: at,
-      state: 'pending' as SyncState,
-    } satisfies OutboxItem);
-
-    // put the returned units back
-    const cat = t.objectStore(STORES.catalog);
-    Object.entries(returning).forEach(([productId, q]) => {
-      if (q <= 0) return;
-      const req = cat.get(productId);
-      req.onsuccess = () => {
-        const p = req.result as PosProduct | undefined;
-        if (p && p.trackStock && typeof p.stock === 'number') cat.put({ ...p, stock: p.stock + q });
-      };
-    });
-
-    t.oncomplete = () => resolve(reversal);
-    t.onerror = () => reject(t.error);
-  });
-}
-
 /** Mark an outbox item + its sale after a sync attempt. */
 export async function markSynced(item: OutboxItem, state: SyncState, error?: string): Promise<void> {
   const db = await openDb();
@@ -371,13 +246,33 @@ export async function markSynced(item: OutboxItem, state: SyncState, error?: str
     } else {
       ob.put({ ...item, state, attempts: item.attempts + 1, lastError: error });
     }
-    if (item.type === 'sale' || item.type === 'refund' || item.type === 'void') {
+    if (item.type === 'sale') {
       const sreq = t.objectStore(STORES.sales).get(item.refId);
       sreq.onsuccess = () => {
         const sale = sreq.result as PosSale | undefined;
         if (sale) t.objectStore(STORES.sales).put({ ...sale, syncState: state });
       };
     }
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(t.error);
+  });
+}
+
+/**
+ * Drop an outbox item without sending it. Used for refund/void items queued
+ * before reversals moved to the CRM: the server no longer accepts them. The
+ * local reversal record stays, marked failed, so it is not shown as synced.
+ */
+export async function dropOutboxItem(item: OutboxItem): Promise<void> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction([STORES.outbox, STORES.sales], 'readwrite');
+    t.objectStore(STORES.outbox).delete(item.id);
+    const sreq = t.objectStore(STORES.sales).get(item.refId);
+    sreq.onsuccess = () => {
+      const sale = sreq.result as PosSale | undefined;
+      if (sale) t.objectStore(STORES.sales).put({ ...sale, syncState: 'failed' as SyncState });
+    };
     t.oncomplete = () => resolve();
     t.onerror = () => reject(t.error);
   });

@@ -11,7 +11,7 @@ async function prepare(page: Page) {
       const body = request.postDataJSON();
       supervisorChecks.push({ body, auth: await request.headerValue('authorization') });
       const people: Record<string, { id: string; name: string; role: string; permissions: string[] }> = {
-        'ada.manager': { id: 'manager-1', name: 'Ada Manager', role: 'manager', permissions: ['discount.approve', 'refund.approve'] },
+        'ada.manager': { id: 'manager-1', name: 'Ada Manager', role: 'manager', permissions: ['discount.approve'] },
         'tolu.cashier': { id: 'cashier-2', name: 'Tolu Cashier', role: 'cashier', permissions: [] },
       };
       const person = body.pin === '4826' ? people[String(body.username)] : undefined;

@@ -14,7 +14,7 @@ const row = (index: number, many = false) => ({
   reference: 'receipt-' + index, locationId: 'hub-test', locationName: 'Agege Store', tillName: 'Agege Till 2',
   cashierId: 'other-cashier', cashierName: 'Other Cashier', deviceId: 'other-till', customerName: 'Ada ' + index,
   kind: 'sale', status: 'completed', totalKobo: 10000, createdAt: '2026-11-05T10:00:00Z', receipt: sale('receipt-' + index, many),
-  actions: { viewReceipt: true, printReceipt: true, refund: false, void: false }, checkoutId: null, legacyTransferId: null,
+  actions: { viewReceipt: true, printReceipt: true }, checkoutId: null, legacyTransferId: null,
 });
 
 async function prepare(page: Page, manager = false, noShift = false, count = 61) {

@@ -7,7 +7,7 @@
  * before this runs.
  */
 
-import { getOutbox, markSynced } from './db';
+import { dropOutboxItem, getOutbox, markSynced } from './db';
 import { OutboxItem } from './types';
 import { posBackend } from './remote';
 
@@ -43,7 +43,7 @@ export const localBackend: SyncBackend = {
   },
 };
 
-export interface SyncResult { pushed: number; failed: number; remaining: number }
+export interface SyncResult { pushed: number; failed: number; dropped?: number; remaining: number }
 
 let running = false;
 
@@ -53,12 +53,15 @@ export async function flushOutbox(backend: SyncBackend = posBackend): Promise<Sy
   running = true;
   let pushed = 0;
   let failed = 0;
+  let dropped = 0;
   try {
     if (!(await backend.reachable())) {
       return { pushed: 0, failed: 0, remaining: (await getOutbox()).length };
     }
     const items = (await getOutbox()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     for (const item of items) {
+      // Refunds and voids are done in the CRM now; the server rejects these old items.
+      if (item.type === 'refund' || item.type === 'void') { await dropOutboxItem(item); dropped++; continue; }
       // exponential backoff: skip items that have failed a lot too recently
       if (item.attempts >= 8) { failed++; continue; }
       try {
@@ -73,7 +76,7 @@ export async function flushOutbox(backend: SyncBackend = posBackend): Promise<Sy
   } finally {
     running = false;
   }
-  return { pushed, failed, remaining: (await getOutbox()).length };
+  return { pushed, failed, dropped, remaining: (await getOutbox()).length };
 }
 
 /**
@@ -83,7 +86,7 @@ export async function flushOutbox(backend: SyncBackend = posBackend): Promise<Sy
 export function startSync(onChange?: () => void, intervalMs = 30_000): () => void {
   const run = async () => {
     const res = await flushOutbox();
-    if (res.pushed > 0 || res.failed > 0) onChange?.();
+    if (res.pushed > 0 || res.failed > 0 || res.dropped) onChange?.();
   };
   const onOnline = () => { onChange?.(); void run(); };
   const onOffline = () => onChange?.();
