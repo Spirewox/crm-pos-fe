@@ -19,7 +19,7 @@ import { fmt } from '@/lib/money';
 import { cacheReceipt } from '@/lib/transactions';
 import { CheckoutModal } from '@/components/checkout-modal';
 import { RepayCreditModal } from '@/components/checkout-activity';
-import { checkoutOptions, openPaymentReviews, type Checkout, type CheckoutOptions } from '@/lib/checkouts';
+import { checkoutOptions, openPaymentReviews, pendingCheckout, recoverPendingCheckout, type Checkout, type CheckoutOptions } from '@/lib/checkouts';
 import { ownOpenReviews } from '@/components/payment-review-list';
 import { recoverCheckoutReceipts } from '@/lib/checkout-history';
 import { confirmedTransferSale } from '@/lib/receipt';
@@ -127,6 +127,8 @@ function SellScreen() {
   const [picking, setPicking] = useState<PosProduct | null>(null);
   const [quote, setQuote] = useState<{ subtotal: number; discount: number; tax: number; total: number } | null>(null);
   const [quoting, setQuoting] = useState(false);
+  const [quoteError, setQuoteError] = useState('');
+  const [quoteRetry, setQuoteRetry] = useState(0);
   const [transfers, setTransfers] = useState<PosTransfer[]>([]);
   const [v2Options, setV2Options] = useState<CheckoutOptions | null>(null);
   const [showCheckout, setShowCheckout] = useState(false);
@@ -215,6 +217,7 @@ function SellScreen() {
     if (!online || !lines.length || !store?.deviceId) {
       setQuote(null);
       setQuoting(false);
+      setQuoteError('');
       return;
     }
     const hubId = store.hubId || store.storeId;
@@ -224,6 +227,7 @@ function SellScreen() {
       return;
     }
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     setQuoting(true);
     const handle = setTimeout(() => {
       void quoteSale({
@@ -240,9 +244,15 @@ function SellScreen() {
             : {}),
         })),
       }).then((next) => {
-        if (!cancelled) setQuote(next);
-      }).catch(() => {
-        if (!cancelled) setQuote(null);
+        if (!cancelled) { setQuote(next); setQuoteError(''); }
+      }).catch((error: Error & { status?: number }) => {
+        if (cancelled) return;
+        setQuote(null);
+        // The server's reason (e.g. "Insufficient available stock for Panla") is shown as is.
+        // No status means the server was not reached: say so and try again.
+        if (error.status) { setQuoteError(error.message); return; }
+        setQuoteError('Couldn’t reach the server to check the price. Retrying…');
+        retry = setTimeout(() => setQuoteRetry((n) => n + 1), 5000);
       }).finally(() => {
         if (!cancelled) setQuoting(false);
       });
@@ -250,8 +260,9 @@ function SellScreen() {
     return () => {
       cancelled = true;
       clearTimeout(handle);
+      if (retry) clearTimeout(retry);
     };
-  }, [lines, orderDiscount, online, store?.deviceId, store?.hubId, store?.storeId]);
+  }, [lines, orderDiscount, online, store?.deviceId, store?.hubId, store?.storeId, quoteRetry]);
   const cartDiscountPct = maxDiscountPctInCart(lines, orderDiscount);
   const needsDiscountApproval = store ? cartDiscountPct > store.discountApprovalThresholdPct : false;
   const myOpen = assists.filter((a) => a.cashierId === cashier?.id && (a.status === 'open' || a.status === 'in_progress')).length;
@@ -362,6 +373,39 @@ function SellScreen() {
     if (!customer) { setCustomerIntent('checkout'); setShowCustomers(true); return; }
     beginPayment();
   };
+
+  // A checkout the server made but whose reply never arrived. It holds stock, so this
+  // cart's price check fails until it is recovered: recovery never waits on the price check.
+  // Read from storage on each render; hidden while the checkout sheet is open.
+  const [recovering, setRecovering] = useState(false);
+  const recoveringRef = useRef(false);
+  const unfinished = store?.deviceId && !showCheckout ? pendingCheckout(store.deviceId) : null;
+  const recoverEarlier = async (quiet: boolean) => {
+    const deviceId = store?.deviceId;
+    if (!deviceId || recoveringRef.current) return;
+    recoveringRef.current = true; setRecovering(true);
+    const saved = pendingCheckout(deviceId);
+    try {
+      const row = await recoverPendingCheckout(deviceId);
+      if (!row) return;
+      // Clear the cart only when it is the one that was checked out.
+      const cartLines = toSaleLines(lines).map(line => ({
+        productId: line.productId, qty: line.qty, saleUnit: line.saleUnit, discount: line.discount,
+        ...(line.saleUnit === 'Carton' && Number(line.saleWeightKg) > 0 ? { saleWeightKg: Number(line.saleWeightKg) } : {}),
+      }));
+      if (saved && saved.customerId === customer?.id && JSON.stringify(saved.lines) === JSON.stringify(cartLines)) clearCart();
+      setCheckoutCart(undefined); setActiveCheckout(row); setShowCheckout(true);
+      toast.info('This checkout was already started. Choose how the customer is paying.');
+    } catch (error) {
+      if (!quiet) toast.error(error instanceof Error ? error.message : 'Could not recover the earlier checkout');
+    } finally { recoveringRef.current = false; setRecovering(false); }
+  };
+  const unfinishedId = typeof unfinished?.clientSaleId === 'string' ? unfinished.clientSaleId : null;
+  useEffect(() => {
+    if (!online || !unfinishedId || showCheckout) return;
+    const handle = setTimeout(() => void recoverEarlier(true), 500);
+    return () => clearTimeout(handle);
+  }, [online, unfinishedId]); // eslint-disable-line react-hooks/exhaustive-deps
   const authoriseDiscount = async (username: string, pin: string) => {
     // Staff synced from the server carry no PIN, so the supervisor is checked on the server.
     if (!online) { toast.error('Connect to the network to approve this discount.'); return; }
@@ -820,9 +864,16 @@ function SellScreen() {
                 <PlayCircle size={14} /> Held carts {held.length > 0 && <span className="rounded-full bg-amber-500 px-1.5 text-[10px] font-black text-black">{held.length}</span>}
               </button>
             </div>
-            <button disabled={!online || lines.length === 0 || (online && (quoting || !quote))} onClick={startCheckout}
+            {unfinished ? (
+              <p role="alert" className="text-xs text-[var(--color-warn)]">The checkout for {String(unfinished.customerName || 'the last customer')} didn’t get a reply from the server. Recover it before starting another.</p>
+            ) : lines.length > 0 && !quoting && quoteError ? (
+              <p role="alert" className="text-xs text-[var(--color-warn)]">{quoteError}</p>
+            ) : null}
+            <button disabled={!online || (unfinished ? recovering : lines.length === 0 || quoting || !quote)}
+              onClick={unfinished ? () => void recoverEarlier(false) : startCheckout}
               className="primary-action h-14 w-full rounded-[11px] text-base font-black disabled:opacity-40">
-              {!online ? 'Connect to continue' : quoting ? 'Checking price…' : lines.length > 0 && !quote ? 'Price check failed' : `Continue ${total > 0 ? fmt(total) : ''}`}
+              {!online ? 'Connect to continue' : unfinished ? (recovering ? 'Recovering checkout…' : 'Recover earlier checkout')
+                : quoting ? 'Checking price…' : lines.length > 0 && !quote ? 'Price check failed' : `Continue ${total > 0 ? fmt(total) : ''}`}
             </button>
           </div>
         </aside>
